@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "circles-open-code-review"
+dynamic = ["version"]
+description = "Circles wrapper for the OpenCodeReview CLI"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+  {name = "Circles"},
+]
+keywords = ["code-review", "llm", "cli", "opencodereview"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/agrippa1027/circle-open-code-review"
+Repository = "https://github.com/agrippa1027/circle-open-code-review"
+Issues = "https://github.com/agrippa1027/circle-open-code-review/issues"
+Upstream = "https://github.com/alibaba/open-code-review"
+Documentation = "https://open-codereview.ai/docs"
+
+[project.scripts]
+ocr = "opencodereview.cli:main"
+
+[tool.hatch.version]
+path = "src/opencodereview/_version.py"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/opencodereview"]
+exclude = ["src/opencodereview/_vendor"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/src",
+  "/tests",
+  "/README.md",
+  "/LICENSE",
+  "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

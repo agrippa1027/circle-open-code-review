@@ -1,0 +1,124 @@
+name: Publish PyPI
+
+# Publishes the pure-Python wheel. It does not vendor a binary: one
+# py3-none-any artifact installs on every platform, and the first run
+# downloads the matching upstream asset. The job checks that all six
+# release assets exist before uploading, so a tag cannot publish a
+# package that would 404 on linux, macOS, or Windows.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Registry. Defaults to TestPyPI so a click does not consume a real version.
+        type: choice
+        options:
+          - testpypi
+          - pypi
+        default: testpypi
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Cloud-hosted on purpose. PyPI trusted publishing identifies the
+    # GitHub-hosted workflow, and this action runs its own container.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ (github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi') && 'testpypi' || 'pypi' }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Trust workspace
+        run: git config --global --replace-all safe.directory '*'
+
+      - name: Require a version tag
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::error::Publish only from a v* tag. Select that tag for a manual run."
+          exit 1
+
+      - name: Require upstream binaries for every architecture
+        env:
+          PACKAGE_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${PACKAGE_REF#v}"
+          url="https://github.com/alibaba/open-code-review/releases/download/v${VERSION}/sha256sum.txt"
+          curl -fsSL -A "circles-open-code-review" -o sha256sum.txt "$url"
+          missing=0
+          for asset in \
+            opencodereview-linux-amd64 \
+            opencodereview-linux-arm64 \
+            opencodereview-darwin-amd64 \
+            opencodereview-darwin-arm64 \
+            opencodereview-windows-amd64.exe \
+            opencodereview-windows-arm64.exe
+          do
+            if ! grep -Eq "[[:space:]]${asset}$" sha256sum.txt; then
+              echo "::error::Upstream release v${VERSION} has no ${asset}"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
+
+      - name: Set the package version from the tag
+        env:
+          PACKAGE_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${PACKAGE_REF#v}"
+          export VERSION
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          version = os.environ["VERSION"]
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+              raise SystemExit(f"tag {version!r} is not a release version")
+          path = pathlib.Path("python/src/opencodereview/_version.py")
+          text = path.read_text(encoding="utf-8")
+          updated, count = re.subn(
+              r'__version__ = "[^"]+"',
+              f'__version__ = "{version}"',
+              text,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("could not set __version__")
+          path.write_text(updated, encoding="utf-8")
+          print(f"package version {version}")
+          PY
+
+      - name: Build the wheel and sdist
+        working-directory: python
+        run: |
+          set -euo pipefail
+          python3 -m venv "${RUNNER_TEMP}/build-venv"
+          "${RUNNER_TEMP}/build-venv/bin/pip" install build
+          "${RUNNER_TEMP}/build-venv/bin/python" -m build
+          "${RUNNER_TEMP}/build-venv/bin/python" -m zipfile -l dist/*py3-none-any.whl
+
+      - name: Publish to TestPyPI
+        if: github.event_name == 'workflow_dispatch' && inputs.target == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python/dist
+          repository-url: https://test.pypi.org/legacy/
+          skip-existing: true
+          attestations: true
+
+      - name: Publish to PyPI
+        if: github.event_name != 'workflow_dispatch' || inputs.target != 'testpypi'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python/dist
+          skip-existing: true
+          attestations: true
