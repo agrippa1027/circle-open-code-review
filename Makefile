@@ -2,7 +2,7 @@
 	build-all dist sha256sum version-info \
 	build-linux-amd64 build-linux-arm64 build-darwin-amd64 build-darwin-arm64 \
 	build-windows-amd64 build-windows-arm64 \
-	license-check license-add english-check
+	license-check license-add english-check python-test
 
 BINARY_NAME := opencodereview
 GO          := go
@@ -85,6 +85,9 @@ english-check:
 
 license-add:
 	@bash scripts/add-license.sh
+
+python-test:
+	PYTHONPATH=python/src python3 -m unittest discover -s python/tests -v
 
 # ── Cross-platform targets ───────────────────────────────────────────────────
 build-linux-amd64:
