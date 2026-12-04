@@ -237,7 +237,10 @@ func reviewMembers(ctx context.Context, opts Options, st store, state *stateFile
 		if saved.Status == "reviewed" {
 			continue
 		}
-		background := MemberBackground(state.Name, member.ID, state.Context)
+		background, err := MemberBackground(state.Name, member.ID, state.Context)
+		if err != nil {
+			return err
+		}
 		result, err := opts.Members.Review(ctx, MemberReviewRequest{
 			GroupName:  state.Name,
 			Background: background,

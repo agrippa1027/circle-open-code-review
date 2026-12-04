@@ -30,6 +30,7 @@ type Template struct {
 	ReLocationTask              *LlmConversation `json:"RE_LOCATION_TASK,omitempty"`
 	ReviewFilterTask            *LlmConversation `json:"REVIEW_FILTER_TASK,omitempty"`
 	GroupingTask                *LlmConversation `json:"GROUPING_TASK,omitempty"`
+	FinalRound                  *LlmConversation `json:"FINAL_ROUND,omitempty"`
 }
 
 // ScanTemplate holds the full-file scan task template configuration loaded
@@ -51,6 +52,7 @@ type ScanTemplate struct {
 	DedupTask             *LlmConversation `json:"DEDUP_TASK,omitempty"`
 	DedupMinComments      int              `json:"DEDUP_MIN_COMMENTS,omitempty"`
 	ProjectSummaryTask    *LlmConversation `json:"PROJECT_SUMMARY_TASK,omitempty"`
+	FinalRound            *LlmConversation `json:"FINAL_ROUND,omitempty"`
 }
 
 // ReviewRounds returns the effective per-group round count, never below 1.
@@ -154,11 +156,8 @@ func (t ScanTemplate) CompletionTokenLimit() int {
 	return t.MaxTokens
 }
 
-//go:embed task_template.json behavior_template.json prompts/*
+//go:embed task_template.json behavior_template.json scan_template.json group_template.json prompts/*
 var templateFS embed.FS
-
-//go:embed scan_template.json
-var defaultScanTemplate []byte
 
 type manifestMessage struct {
 	Role       string `json:"role"`
@@ -186,6 +185,26 @@ type templateManifest struct {
 	ReLocationTask              *manifestConversation `json:"RE_LOCATION_TASK,omitempty"`
 	ReviewFilterTask            *manifestConversation `json:"REVIEW_FILTER_TASK,omitempty"`
 	GroupingTask                *manifestConversation `json:"GROUPING_TASK,omitempty"`
+	FinalRound                  *manifestConversation `json:"FINAL_ROUND,omitempty"`
+}
+
+type scanManifest struct {
+	MainTask              manifestConversation  `json:"MAIN_TASK"`
+	PlanTask              *manifestConversation `json:"PLAN_TASK,omitempty"`
+	MemoryCompressionTask manifestConversation  `json:"MEMORY_COMPRESSION_TASK"`
+	ReLocationTask        *manifestConversation `json:"RE_LOCATION_TASK,omitempty"`
+	DedupTask             *manifestConversation `json:"DEDUP_TASK,omitempty"`
+	ProjectSummaryTask    *manifestConversation `json:"PROJECT_SUMMARY_TASK,omitempty"`
+	FinalRound            *manifestConversation `json:"FINAL_ROUND,omitempty"`
+	MaxTokens             int                   `json:"MAX_TOKENS"`
+	MaxCompletionTokens   int                   `json:"MAX_COMPLETION_TOKENS,omitempty"`
+	MaxToolRequestTimes   int                   `json:"MAX_TOOL_REQUEST_TIMES"`
+	MaxFileSizeBytes      int64                 `json:"MAX_FILE_SIZE_BYTES,omitempty"`
+	PlanModeLineThreshold int                   `json:"PLAN_MODE_LINE_THRESHOLD,omitempty"`
+	MaxTokensBudget       int64                 `json:"MAX_TOKENS_BUDGET,omitempty"`
+	BatchStrategy         string                `json:"BATCH_STRATEGY,omitempty"`
+	BatchSize             int                   `json:"BATCH_SIZE,omitempty"`
+	DedupMinComments      int                   `json:"DEDUP_MIN_COMMENTS,omitempty"`
 }
 
 func resolveConversation(m manifestConversation) (LlmConversation, error) {
@@ -254,14 +273,58 @@ func LoadDefault() (*Template, error) {
 	if tpl.GroupingTask, err = resolveOptionalConversation(m.GroupingTask, "GROUPING_TASK"); err != nil {
 		return nil, err
 	}
+	if tpl.FinalRound, err = resolveOptionalConversation(m.FinalRound, "FINAL_ROUND"); err != nil {
+		return nil, err
+	}
 	return &tpl, nil
 }
 
-// LoadScanDefault parses the embedded scan_template.json.
+// LoadScanDefault parses the embedded scan_template.json and resolves prompt files.
 func LoadScanDefault() (*ScanTemplate, error) {
-	var tpl ScanTemplate
-	if err := json.Unmarshal(defaultScanTemplate, &tpl); err != nil {
-		return nil, fmt.Errorf("unmarshal default scan template: %w", err)
+	data, err := templateFS.ReadFile("scan_template.json")
+	if err != nil {
+		return nil, fmt.Errorf("read embedded scan_template.json: %w", err)
+	}
+	return loadScan(data)
+}
+
+func loadScan(data []byte) (*ScanTemplate, error) {
+	var m scanManifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("unmarshal scan template manifest: %w", err)
+	}
+	var err error
+	tpl := ScanTemplate{
+		MaxTokens:             m.MaxTokens,
+		MaxCompletionTokens:   m.MaxCompletionTokens,
+		MaxToolRequestTimes:   m.MaxToolRequestTimes,
+		MaxFileSizeBytes:      m.MaxFileSizeBytes,
+		PlanModeLineThreshold: m.PlanModeLineThreshold,
+		MaxTokensBudget:       m.MaxTokensBudget,
+		BatchStrategy:         m.BatchStrategy,
+		BatchSize:             m.BatchSize,
+		DedupMinComments:      m.DedupMinComments,
+	}
+	if tpl.MainTask, err = resolveConversation(m.MainTask); err != nil {
+		return nil, fmt.Errorf("MAIN_TASK: %w", err)
+	}
+	if tpl.PlanTask, err = resolveOptionalConversation(m.PlanTask, "PLAN_TASK"); err != nil {
+		return nil, err
+	}
+	if tpl.MemoryCompressionTask, err = resolveConversation(m.MemoryCompressionTask); err != nil {
+		return nil, fmt.Errorf("MEMORY_COMPRESSION_TASK: %w", err)
+	}
+	if tpl.ReLocationTask, err = resolveOptionalConversation(m.ReLocationTask, "RE_LOCATION_TASK"); err != nil {
+		return nil, err
+	}
+	if tpl.DedupTask, err = resolveOptionalConversation(m.DedupTask, "DEDUP_TASK"); err != nil {
+		return nil, err
+	}
+	if tpl.ProjectSummaryTask, err = resolveOptionalConversation(m.ProjectSummaryTask, "PROJECT_SUMMARY_TASK"); err != nil {
+		return nil, err
+	}
+	if tpl.FinalRound, err = resolveOptionalConversation(m.FinalRound, "FINAL_ROUND"); err != nil {
+		return nil, err
 	}
 	return &tpl, nil
 }
@@ -332,6 +395,7 @@ func (t *Template) Validate() error {
 		"RE_LOCATION_TASK":        t.ReLocationTask,
 		"REVIEW_FILTER_TASK":      t.ReviewFilterTask,
 		"GROUPING_TASK":           t.GroupingTask,
+		"FINAL_ROUND":             t.FinalRound,
 	}, "PLAN_TASK")
 }
 
@@ -353,6 +417,7 @@ func (t *ScanTemplate) Validate() error {
 		"RE_LOCATION_TASK":        t.ReLocationTask,
 		"DEDUP_TASK":              t.DedupTask,
 		"PROJECT_SUMMARY_TASK":    t.ProjectSummaryTask,
+		"FINAL_ROUND":             t.FinalRound,
 	}, ""); err != nil {
 		return fmt.Errorf("scan: %w", err)
 	}

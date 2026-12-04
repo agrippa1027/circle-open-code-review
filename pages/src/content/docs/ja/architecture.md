@@ -187,7 +187,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## テンプレートとプレースホルダー
 
-`internal/config/template/task_template.json` には**6 つの prompt** が含まれます:
+`internal/config/template/task_template.json` には**7 つの prompt** が含まれます:
 
 | Key | 用途 |
 |---|---|
@@ -197,8 +197,9 @@ if countMessagesTokens(messages) > tokenLimit {
 | `MEMORY_COMPRESSION_TASK` | compress ゾーンを要約します。 |
 | `REVIEW_FILTER_TASK` | ループ後に、明らかに誤りと証明できるコメントを削除する処理。 |
 | `RE_LOCATION_TASK` | `existing_code` を照合できないコメントを再アンカーします。 |
+| `FINAL_ROUND` | レビュー予算を使い切ったあとの最終ラウンド指示です。 |
 
-各 prompt は `{role, prompt_file}` 参照のリストで、テンプレートディレクトリ内の `.md` ファイルを指します（例: `{"role": "system", "prompt_file": "main_task_system.md"}`）。読み込み時に `resolveConversation` がこれらのファイルをメモリ内の `{role, content}` メッセージに読み込み、その後テンプレートのプレースホルダーがグループごとに解決されます:
+各 prompt は `{role, prompt_file}` 参照のリストで、テンプレートディレクトリ内の `.md` ファイルを指します（例: `{"role": "system", "prompt_file": "main_task_system.md"}`）。読み込み時に `resolveConversation` がこれらのファイルをメモリ内の `{role, content}` メッセージに読み込み、その後テンプレートのプレースホルダーがグループごとに解決されます。`scan_template.json` のスキャン prompt と `group_template.json` のグループ prompt も同じ `prompt_file` レイアウトです。
 
 | プレースホルダー | 置換される内容 |
 |---|---|

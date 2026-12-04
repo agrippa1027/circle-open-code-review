@@ -200,7 +200,7 @@ Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binle
 
 ## Şablon ve yer tutucular {#the-template-placeholders}
 
-`internal/config/template/task_template.json` **altı istem** içerir:
+`internal/config/template/task_template.json` **yedi istem** içerir:
 
 | Anahtar | Amaç |
 | --- | --- |
@@ -210,8 +210,9 @@ Bu kontrol, çok büyük farkları (otomatik üretilmiş kilit dosyaları, binle
 | `MEMORY_COMPRESSION_TASK` | Sıkıştırılacak bölgeyi özetler. |
 | `REVIEW_FILTER_TASK` | Döngü sonrasında yanlışlığı kanıtlanabilen yorumları kaldırır. |
 | `RE_LOCATION_TASK` | `existing_code` eşleştirilemeyen yorumu yeniden konumlandırır. |
+| `FINAL_ROUND` | İnceleme bütçesi tükendikten sonraki son tur yönergesi. |
 
-Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file}` başvurularından oluşur (ör. `{"role": "system", "prompt_file": "main_task_system.md"}`). Yüklenirken `resolveConversation`, bu dosyaları bellekte `{role, content}` mesajlarına dönüştürür. Ardından yer tutucular grup bazında çözümlenir:
+Her istem, şablon dizinindeki `.md` dosyalarını gösteren `{role, prompt_file}` başvurularından oluşur (ör. `{"role": "system", "prompt_file": "main_task_system.md"}`). Yüklenirken `resolveConversation`, bu dosyaları bellekte `{role, content}` mesajlarına dönüştürür. Ardından yer tutucular grup bazında çözümlenir. `scan_template.json` içindeki tarama istemleri ve `group_template.json` içindeki grup istemleri de aynı `prompt_file` düzenini kullanır.
 
 | Yer tutucu | Yerine konan içerik |
 | --- | --- |

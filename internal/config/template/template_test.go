@@ -42,6 +42,7 @@ func TestValidateUnsupportedToolBindings(test *testing.T) {
 					"RE_LOCATION_TASK":        tpl.ReLocationTask,
 					"REVIEW_FILTER_TASK":      tpl.ReviewFilterTask,
 					"GROUPING_TASK":           tpl.GroupingTask,
+					"FINAL_ROUND":             tpl.FinalRound,
 				}
 				validate = tpl.Validate
 			} else {
@@ -56,6 +57,7 @@ func TestValidateUnsupportedToolBindings(test *testing.T) {
 					"RE_LOCATION_TASK":        tpl.ReLocationTask,
 					"DEDUP_TASK":              tpl.DedupTask,
 					"PROJECT_SUMMARY_TASK":    tpl.ProjectSummaryTask,
+					"FINAL_ROUND":             tpl.FinalRound,
 				}
 				validate = tpl.Validate
 			}
@@ -239,6 +241,9 @@ func TestLoadDefault_FieldsPopulated(t *testing.T) {
 	}
 	if tpl.ReviewFilterTask == nil {
 		t.Fatal("ReviewFilterTask is nil, expected non-nil")
+	}
+	if tpl.FinalRound == nil || len(tpl.FinalRound.Messages) != 1 || tpl.FinalRound.Messages[0].Content == "" {
+		t.Fatal("FinalRound must be loaded from main_task_final_round.md")
 	}
 	if tpl.MaxTokens != 200000 {
 		t.Errorf("MaxTokens = %d, want 200000", tpl.MaxTokens)

@@ -267,7 +267,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## 模板与占位符
 
-`internal/config/template/task_template.json` 含**六个 prompt**：
+`internal/config/template/task_template.json` 含**七个 prompt**：
 
 | Key | 用途 |
 |---|---|
@@ -277,11 +277,13 @@ if countMessagesTokens(messages) > tokenLimit {
 | `MEMORY_COMPRESSION_TASK` | 摘要 compress 区。 |
 | `REVIEW_FILTER_TASK` | 循环后移除可证明为错评论的流程。 |
 | `RE_LOCATION_TASK` | 为 `existing_code` 无法匹配的评论重新锚定。 |
+| `FINAL_ROUND` | 评审预算用尽后的最后一轮指令。 |
 
 每个 prompt 是一个 `{role, prompt_file}` 引用列表，指向模板目录中的 `.md` 文件
 （如 `{"role": "system", "prompt_file": "main_task_system.md"}`）。加载时
 `resolveConversation` 把这些文件读入内存中的 `{role, content}` 消息，随后模板
-占位符按组解析：
+占位符按组解析。`scan_template.json` 的扫描 prompt 和 `group_template.json`
+的分组 prompt 使用同样的 `prompt_file` 布局。
 
 | 占位符 | 替换为 |
 |---|---|

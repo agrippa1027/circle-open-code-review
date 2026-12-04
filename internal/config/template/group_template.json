@@ -1,0 +1,23 @@
+{
+  "MEMBER_BACKGROUND": {
+    "messages": [
+      { "role": "user", "prompt_file": "group_member_background.md" }
+    ]
+  },
+  "MEMBER_FEATURE": {
+    "messages": [
+      { "role": "user", "prompt_file": "group_member_feature.md" }
+    ]
+  },
+  "CONTRACT_TASK": {
+    "messages": [
+      { "role": "system", "prompt_file": "group_contract_system.md" },
+      { "role": "user", "prompt_file": "group_contract_user.md" }
+    ]
+  },
+  "EMPTY_RESPONSE": {
+    "messages": [
+      { "role": "user", "prompt_file": "group_contract_empty.md" }
+    ]
+  }
+}

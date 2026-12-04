@@ -5,15 +5,11 @@
 package testconnection
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
-
-// TestTask holds the conversation template for the LLM connectivity test.
-type TestTask struct {
-	TestTask LlmConversation `json:"TEST_TASK"`
-}
 
 // LlmConversation represents a single conversation preset for testing.
 type LlmConversation struct {
@@ -41,16 +37,52 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
-//go:embed task.json
-var defaultTask []byte
+//go:embed task.json prompts/*
+var taskFS embed.FS
 
-// LoadDefault parses the embedded task.json and returns the TEST_TASK conversation.
+type promptMessage struct {
+	Role       string `json:"role"`
+	PromptFile string `json:"prompt_file"`
+}
+
+type taskManifest struct {
+	TestTask struct {
+		Timeout  int             `json:"timeout"`
+		Messages []promptMessage `json:"messages"`
+		Tool     *ToolSpec       `json:"tool,omitempty"`
+	} `json:"TEST_TASK"`
+}
+
+// LoadDefault parses the embedded task.json and resolves its prompt files.
 func LoadDefault() (*LlmConversation, error) {
-	var tasks TestTask
-	if err := json.Unmarshal(defaultTask, &tasks); err != nil {
+	data, err := taskFS.ReadFile("task.json")
+	if err != nil {
+		return nil, fmt.Errorf("read embedded task.json: %w", err)
+	}
+	return loadConversation(data)
+}
+
+func loadConversation(data []byte) (*LlmConversation, error) {
+	var manifest taskManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, fmt.Errorf("unmarshal test task config: %w", err)
 	}
-	return &tasks.TestTask, nil
+	conv := &LlmConversation{
+		Timeout:  manifest.TestTask.Timeout,
+		Tool:     manifest.TestTask.Tool,
+		Messages: make([]ChatMessage, len(manifest.TestTask.Messages)),
+	}
+	for i, message := range manifest.TestTask.Messages {
+		body, err := taskFS.ReadFile("prompts/" + message.PromptFile)
+		if err != nil {
+			return nil, fmt.Errorf("read prompt file %q: %w", message.PromptFile, err)
+		}
+		conv.Messages[i] = ChatMessage{
+			Role:    message.Role,
+			Content: strings.TrimRight(string(body), "\r\n"),
+		}
+	}
+	return conv, nil
 }
 
 func resolveLang(lang string) string {
