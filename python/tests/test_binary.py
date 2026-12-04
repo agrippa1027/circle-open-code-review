@@ -75,6 +75,7 @@ class BinaryResolverTest(unittest.TestCase):
 
     def test_version_and_platform(self):
         self.assertEqual(normalize_version("v1.14.8"), "1.14.8")
+        self.assertEqual(normalize_version("v1.14.8.post1"), "1.14.8.post1")
         with self.assertRaises(BinaryError):
             normalize_version("../1.2.3")
         goos, goarch, filename = platform_spec("linux", "x86_64")
@@ -87,7 +88,7 @@ class BinaryResolverTest(unittest.TestCase):
         url = release_url("1.14.8", "darwin", "arm64", "opencodereview-darwin-arm64")
         self.assertEqual(
             url,
-            "https://github.com/alibaba/open-code-review/releases/download/"
+            "https://github.com/agrippa1027/circle-open-code-review/releases/download/"
             "v1.14.8/opencodereview-darwin-arm64",
         )
         windows = release_url(

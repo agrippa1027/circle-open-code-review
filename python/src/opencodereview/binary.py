@@ -13,10 +13,11 @@ Resolution order:
 
 The published wheel is pure Python. It does not vendor a single-platform
 binary, because a universal wheel that contained one would install the wrong
-executable on every other platform. Set ``OCR_RELEASE_URL`` and
-``OCR_CHECKSUM_URL`` to download a fork's release assets instead. Both must
-be HTTPS. Placeholders are ``{version}``, ``{os}``, ``{arch}``, ``{ext}``,
-and ``{filename}``.
+executable on every other platform. The default download is this repository's
+GitHub release, which is the build that includes ``ocr group``. Set
+``OCR_RELEASE_URL`` and ``OCR_CHECKSUM_URL`` to download a different release.
+Both must be HTTPS. Placeholders are ``{version}``, ``{os}``, ``{arch}``,
+``{ext}``, and ``{filename}``.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ _DOWNLOAD_TIMEOUT = 300
 _LOCK_WAIT_SECONDS = 180
 _STALE_LOCK_SECONDS = 900
 
-_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?")
+_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:\.post\d+)?(?:[-+][0-9A-Za-z.-]+)?")
 _SHA256_RE = re.compile(r"[0-9a-fA-F]{64}")
 
 _OS = {"linux": "linux", "darwin": "darwin", "win32": "windows"}
@@ -56,11 +57,11 @@ _ARCH = {
 }
 
 RELEASE_URL = (
-    "https://github.com/alibaba/open-code-review/releases/download/"
+    "https://github.com/agrippa1027/circle-open-code-review/releases/download/"
     "v{version}/opencodereview-{os}-{arch}{ext}"
 )
 CHECKSUM_URL = (
-    "https://github.com/alibaba/open-code-review/releases/download/"
+    "https://github.com/agrippa1027/circle-open-code-review/releases/download/"
     "v{version}/sha256sum.txt"
 )
 

@@ -2,9 +2,9 @@ name: Publish PyPI
 
 # Publishes the pure-Python wheel. It does not vendor a binary: one
 # py3-none-any artifact installs on every platform, and the first run
-# downloads the matching upstream asset. The job checks that all six
-# release assets exist before uploading, so a tag cannot publish a
-# package that would 404 on linux, macOS, or Windows.
+# downloads the matching asset from this repository's release. The job
+# checks that all six release assets exist before uploading, so a tag
+# cannot publish a package that would 404 on linux, macOS, or Windows.
 on:
   push:
     tags: ['v*']
@@ -44,14 +44,23 @@ jobs:
           echo "::error::Publish only from a v* tag. Select that tag for a manual run."
           exit 1
 
-      - name: Require upstream binaries for every architecture
+      - name: Require release binaries for every architecture
         env:
           PACKAGE_REF: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           VERSION="${PACKAGE_REF#v}"
-          url="https://github.com/alibaba/open-code-review/releases/download/v${VERSION}/sha256sum.txt"
-          curl -fsSL -A "circles-open-code-review" -o sha256sum.txt "$url"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/sha256sum.txt"
+          ok=0
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if curl -fsSL -A "circles-open-code-review" -o sha256sum.txt "$url"; then
+              ok=1
+              break
+            fi
+            echo "release assets not ready (attempt ${attempt}); waiting"
+            sleep 20
+          done
+          test "$ok" -eq 1
           missing=0
           for asset in \
             opencodereview-linux-amd64 \
@@ -62,7 +71,7 @@ jobs:
             opencodereview-windows-arm64.exe
           do
             if ! grep -Eq "[[:space:]]${asset}$" sha256sum.txt; then
-              echo "::error::Upstream release v${VERSION} has no ${asset}"
+              echo "::error::Release v${VERSION} has no ${asset}"
               missing=1
             fi
           done
@@ -81,7 +90,7 @@ jobs:
           import re
 
           version = os.environ["VERSION"]
-          if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.post\d+)?(?:[-+][0-9A-Za-z.-]+)?", version):
               raise SystemExit(f"tag {version!r} is not a release version")
           path = pathlib.Path("python/src/opencodereview/_version.py")
           text = path.read_text(encoding="utf-8")
