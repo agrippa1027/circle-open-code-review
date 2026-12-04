@@ -2,9 +2,9 @@
 
 Circles Python wrapper for the [OpenCodeReview](https://github.com/alibaba/open-code-review) CLI. The PyPI project name is `circles-open-code-review`. The import name stays `opencodereview`.
 
-`pip install` does not compile Go. The first call downloads the official release binary for the current platform (about 60 MB), verifies it against the release `sha256sum.txt`, and caches it. After that, the same package is both a library and an `ocr` command.
+`pip install` does not compile Go. The first call downloads this repository's release binary for the current platform, verifies it against the release `sha256sum.txt`, and caches it. After that, the same package is both a library and an `ocr` command. That binary includes `ocr group`.
 
-The package version is the CLI release it downloads. `1.14.8` downloads `v1.14.8`. Override that with `OCR_VERSION` or `Client(version=...)` when you need a different release.
+The package version is the CLI release it downloads. `1.14.8.post1` downloads `v1.14.8.post1` from this repository. Override that with `OCR_VERSION` or `Client(version=...)` when you need a different release.
 
 ## Install
 
@@ -65,6 +65,7 @@ Per-comment model reasoning (`thinking`) is stripped. Do not render `result.raw`
 ```python
 preview = client.review_preview(repo=".", from_ref="main")
 scan = client.scan(repo=".", path=["internal/agent"])
+group = client.group_preview(manifest="group.json")
 spec = client.delegate_preview(repo=".", from_ref="main")
 rules = client.delegate_rules(["internal/agent/agent.go"], repo=".")
 ```
@@ -125,7 +126,7 @@ export OCR_BINARY="$PWD/dist/opencodereview"
 
 ## Publish to PyPI
 
-Tag pushes to this repository publish `circles-open-code-review` with `.github/workflows/publish-pypi.yml`. The tag is the package version and the upstream CLI release it downloads. `v1.14.8` publishes package `1.14.8`, which downloads the official `v1.14.8` binaries. Do not tag a version until those six assets exist:
+Tag pushes to this repository publish `circles-open-code-review` with `.github/workflows/publish-pypi.yml`. The tag is the package version and the GitHub release of this repository that the package downloads. `v1.14.8.post1` publishes package `1.14.8.post1`. Do not tag a version until that release has these six assets:
 
 - `opencodereview-linux-amd64`
 - `opencodereview-linux-arm64`
