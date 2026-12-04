@@ -324,7 +324,7 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 
 ## 템플릿과 플레이스홀더 {#the-template-placeholders}
 
-`internal/config/template/task_template.json`에는 **프롬프트 여섯 개**가
+`internal/config/template/task_template.json`에는 **프롬프트 일곱 개**가
 들어 있습니다.
 
 | 키 | 용도 |
@@ -335,12 +335,15 @@ OCR은 이 검사로 괴물 같은 diff(자동 생성된 lock 파일, 수천 줄
 | `MEMORY_COMPRESSION_TASK` | 압축 구역을 요약합니다. |
 | `REVIEW_FILTER_TASK` | 루프가 끝난 뒤 틀렸음이 분명한 코멘트를 걷어 냅니다. |
 | `RE_LOCATION_TASK` | `existing_code`를 맞추지 못한 코멘트의 위치를 다시 짚습니다. |
+| `FINAL_ROUND` | 리뷰 예산을 모두 쓴 뒤의 마지막 라운드 지시입니다. |
 
 프롬프트는 저마다 `{role, prompt_file}` 참조 목록이고, 이 참조는 템플릿
 디렉터리의 `.md` 파일을 가리킵니다(예:
 `{"role": "system", "prompt_file": "main_task_system.md"}`). 로드 시점에
 `resolveConversation`이 그 파일들을 읽어 메모리상의 `{role, content}` 메시지로
-만들고, 이어서 템플릿 플레이스홀더를 그룹마다 채웁니다.
+만들고, 이어서 템플릿 플레이스홀더를 그룹마다 채웁니다. `scan_template.json`의
+스캔 프롬프트와 `group_template.json`의 그룹 프롬프트도 같은 `prompt_file`
+레이아웃을 사용합니다.
 
 | 플레이스홀더 | 치환되는 내용 |
 |---|---|

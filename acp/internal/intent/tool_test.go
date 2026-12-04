@@ -4,7 +4,10 @@
 package intent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +44,18 @@ func TestSubmitIntentToolSchema(t *testing.T) {
 	}
 	if len(schema.Required) != 1 || schema.Required[0] != "action" {
 		t.Fatalf("required = %v, want [action]", schema.Required)
+	}
+}
+
+func TestSystemPromptEmbedded(t *testing.T) {
+	sum := sha256.Sum256([]byte(systemPrompt))
+	if got := hex.EncodeToString(sum[:]); got != "e618bb2749964c815b1cc9382befe3135328e2d61e3222cf85d886fcff488164" {
+		t.Fatalf("system prompt hash = %s", got)
+	}
+	for _, want := range []string{"submit_intent", "HEAD~1", "/review --commit HEAD", "Do not default to English"} {
+		if !strings.Contains(systemPrompt, want) {
+			t.Errorf("system prompt missing %q", want)
+		}
 	}
 }
 

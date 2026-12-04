@@ -4,8 +4,10 @@
 package group
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -364,13 +366,115 @@ func TestReadWorkspaceFile_RejectsEscape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(got, "2|two") {
+	if !strings.Contains(got, "2|two") || strings.Contains(got, "[truncated]") {
 		t.Fatalf("read = %q", got)
 	}
 }
 
+func TestReadWorkspaceFile_TruncatesOnlyDroppedRange(t *testing.T) {
+	root := t.TempDir()
+	var body strings.Builder
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&body, "line-%d\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte(body.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readWorkspaceFile(root, "note.txt", 2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "[truncated]") || !strings.Contains(got, "2|line-2") || !strings.Contains(got, "3|line-3") {
+		t.Fatalf("window = %q", got)
+	}
+	whole, err := readWorkspaceFile(root, "note.txt", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(whole, "[truncated]") {
+		t.Fatalf("complete file was marked truncated: %q", whole)
+	}
+
+	exact := bytes.Repeat([]byte("a"), maxReadBytes)
+	if err := os.WriteFile(filepath.Join(root, "exact.txt"), exact, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exactRead, err := readWorkspaceFile(root, "exact.txt", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(exactRead, "[truncated]") {
+		t.Fatal("exact-size file was marked truncated")
+	}
+
+	over := append(bytes.Repeat([]byte("b"), 16), '\n')
+	over = append(over, bytes.Repeat([]byte("c"), maxReadBytes)...)
+	if err := os.WriteFile(filepath.Join(root, "over.txt"), over, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	head, err := readWorkspaceFile(root, "over.txt", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(head, "[truncated]") || !strings.Contains(head, "1|"+strings.Repeat("b", 16)) {
+		t.Fatalf("complete first line of a large file = %q", head)
+	}
+	all, err := readWorkspaceFile(root, "over.txt", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(all, "[truncated]") || strings.Contains(all, strings.Repeat("c", 8)) {
+		t.Fatalf("oversized read = %q", all[:min(len(all), 80)])
+	}
+
+	var long strings.Builder
+	for i := 1; i <= maxReadLines+1; i++ {
+		fmt.Fprintf(&long, "n%d\n", i)
+	}
+	if err := os.WriteFile(filepath.Join(root, "long.txt"), []byte(long.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	capped, err := readWorkspaceFile(root, "long.txt", 1, maxReadLines+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(capped, "[truncated]") || strings.Contains(capped, fmt.Sprintf("%d|n%d", maxReadLines+1, maxReadLines+1)) {
+		t.Fatal("line cap did not truncate")
+	}
+	narrow, err := readWorkspaceFile(root, "long.txt", 2, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(narrow, "[truncated]") {
+		t.Fatalf("narrow window of a long file = %q", narrow)
+	}
+	if _, err := readWorkspaceFile(root, "note.txt", 9, 9); err == nil || !strings.Contains(err.Error(), "past the end") {
+		t.Fatalf("past-end error = %v", err)
+	}
+	if _, err := readWorkspaceFile(root, "over.txt", 4, 4); err == nil || !strings.Contains(err.Error(), "read limit") {
+		t.Fatalf("cut-file error = %v", err)
+	}
+
+	// The cap splits a multibyte character. The returned line must stay valid
+	// UTF-8 and must say the read was cut.
+	raw := append(bytes.Repeat([]byte("d"), maxReadBytes-1), 0xC3, 0xA9)
+	if err := os.WriteFile(filepath.Join(root, "rune.txt"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runeRead, err := readWorkspaceFile(root, "rune.txt", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(runeRead, "[truncated]") || strings.Contains(runeRead, "\u00e9") || strings.Contains(runeRead, "\xC3") {
+		t.Fatalf("partial rune read = %q", runeRead[:min(len(runeRead), 40)])
+	}
+}
+
 func TestMemberBackground_DoesNotNameSiblings(t *testing.T) {
-	got := MemberBackground("onboarding", "subs", "calls the API")
+	got, err := MemberBackground("onboarding", "subs", "calls the API")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(got, "../") || strings.Contains(got, "checkout") {
 		t.Fatalf("background = %s", got)
 	}

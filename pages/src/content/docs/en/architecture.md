@@ -345,7 +345,7 @@ grouping — see `enforceGroupTokenBudget` above.
 
 ## The template & placeholders
 
-`internal/config/template/task_template.json` holds **six prompts**:
+`internal/config/template/task_template.json` holds **seven prompts**:
 
 | Key | Purpose |
 |---|---|
@@ -355,13 +355,15 @@ grouping — see `enforceGroupTokenBudget` above.
 | `MEMORY_COMPRESSION_TASK` | Summarises the compress zone. |
 | `REVIEW_FILTER_TASK` | Post-loop pass that removes provably-incorrect comments. |
 | `RE_LOCATION_TASK` | Re-anchors a comment whose `existing_code` couldn't be matched. |
+| `FINAL_ROUND` | Last-round instruction after the review budget is spent. |
 
 Each prompt is a list of `{role, prompt_file}` references that point to
 `.md` files in the template directory (e.g.
 `{"role": "system", "prompt_file": "main_task_system.md"}`). At load
 time `resolveConversation` reads those files into in-memory
 `{role, content}` messages, and template placeholders are then resolved
-per-group:
+per-group. Scan prompts in `scan_template.json` and group prompts in
+`group_template.json` use the same `prompt_file` layout.
 
 | Placeholder | Replaced with |
 |---|---|

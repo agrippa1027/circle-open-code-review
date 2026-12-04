@@ -338,7 +338,7 @@ if countMessagesTokens(messages) > tokenLimit {
 
 ## Шаблон и плейсхолдеры
 
-В `internal/config/template/task_template.json` находятся **шесть промптов**:
+В `internal/config/template/task_template.json` находятся **семь промптов**:
 
 | Ключ | Назначение |
 |---|---|
@@ -348,12 +348,15 @@ if countMessagesTokens(messages) > tokenLimit {
 | `MEMORY_COMPRESSION_TASK` | Создаёт сводку зоны сжатия. |
 | `REVIEW_FILTER_TASK` | Этап после основного цикла, удаляющий доказуемо неверные комментарии. |
 | `RE_LOCATION_TASK` | Повторно привязывает комментарий, для которого не удалось сопоставить `existing_code`. |
+| `FINAL_ROUND` | Инструкция последнего раунда после исчерпания бюджета ревью. |
 
 Каждый промпт — это список ссылок `{role, prompt_file}` на файлы `.md` в
 каталоге шаблонов (например,
 `{"role": "system", "prompt_file": "main_task_system.md"}`). При загрузке
 `resolveConversation` читает эти файлы в сообщения `{role, content}` в памяти,
-после чего плейсхолдеры шаблона подставляются отдельно для каждой группы:
+после чего плейсхолдеры шаблона подставляются отдельно для каждой группы.
+Промпты сканирования в `scan_template.json` и групповые промпты в
+`group_template.json` используют ту же схему `prompt_file`.
 
 | Плейсхолдер | Значение |
 |---|---|

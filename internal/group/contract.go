@@ -4,12 +4,14 @@
 package group
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/alibaba/open-code-review/internal/llm"
 )
@@ -36,10 +38,14 @@ func (c ContractLLM) Review(ctx context.Context, req ContractRequest) (Submissio
 	if req.Workspace == "" {
 		return Submission{}, fmt.Errorf("contract review has no workspace")
 	}
+	system, user, empty, err := contractPrompts()
+	if err != nil {
+		return Submission{}, err
+	}
 	tools := []llm.ToolDef{readTool(), submitTool()}
 	messages := []llm.Message{
-		llm.NewTextMessage("system", contractSystem()),
-		llm.NewTextMessage("user", contractPrompt()),
+		llm.NewTextMessage("system", system),
+		llm.NewTextMessage("user", user),
 	}
 	var (
 		invalid   int
@@ -66,7 +72,7 @@ func (c ContractLLM) Review(ctx context.Context, req ContractRequest) (Submissio
 		}
 		messages = append(messages, llm.NewToolCallMessage(resp.Content(), calls, resp.Native(), resp.ReasoningContent()))
 		if len(calls) == 0 {
-			messages = append(messages, llm.NewTextMessage("user", "Call read_group_file or submit_group_review. Do not answer in prose."))
+			messages = append(messages, llm.NewTextMessage("user", empty))
 			continue
 		}
 		for _, call := range calls {
@@ -169,31 +175,56 @@ func readWorkspaceFile(root, rel string, start, end int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(data) > maxReadBytes {
-		data = data[:maxReadBytes]
-	}
-	text := string(data)
-	lines := strings.Split(text, "\n")
+	limited, partialLine := limitRead(data)
+	lines := strings.Split(string(limited), "\n")
 	if start <= 0 {
 		start = 1
 	}
-	if end <= 0 || end > len(lines) {
+	if start > len(lines) {
+		if len(data) > maxReadBytes {
+			return "", fmt.Errorf("start_line %d is past the %d complete lines kept under the read limit", start, len(lines))
+		}
+		return "", fmt.Errorf("start_line %d is past the end of the file (%d lines)", start, len(lines))
+	}
+	throughEnd := end <= 0
+	requestedEnd := end
+	if throughEnd || end > len(lines) {
 		end = len(lines)
 	}
 	if end < start {
 		return "", fmt.Errorf("end_line precedes start_line")
 	}
+	lineCut := false
 	if end-start+1 > maxReadLines {
 		end = start + maxReadLines - 1
+		lineCut = true
 	}
 	var b strings.Builder
 	for n := start; n <= end && n <= len(lines); n++ {
 		fmt.Fprintf(&b, "%d|%s\n", n, lines[n-1])
 	}
-	if len(data) == maxReadBytes || end < len(lines) {
+	short := partialLine || (len(data) > maxReadBytes && (throughEnd || requestedEnd > len(lines)))
+	if lineCut || short {
 		b.WriteString("\n[truncated]\n")
 	}
 	return b.String(), nil
+}
+
+// limitRead keeps a prefix that does not present a cut line as complete.
+// When the cap lands mid-line, the partial line is dropped if an earlier
+// line is complete; a file with no newline is trimmed to a rune boundary.
+func limitRead(data []byte) (out []byte, partialLine bool) {
+	if len(data) <= maxReadBytes {
+		return data, false
+	}
+	data = data[:maxReadBytes]
+	if i := bytes.LastIndexByte(data, '\n'); i >= 0 {
+		return data[:i], false
+	}
+	for len(data) > 0 && !utf8.Valid(data) {
+		data = data[:len(data)-1]
+	}
+	return data, true
 }
 
 func readTool() llm.ToolDef {

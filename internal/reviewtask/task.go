@@ -5,6 +5,8 @@ package reviewtask
 
 import (
 	"context"
+	"sync"
+
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -104,15 +106,45 @@ func NewRunner(deps Deps) *Runner {
 			SummaryTemplate: "\n\n<previous_review_summary>\n{{summary}}\n</previous_review_summary>",
 		},
 		Grace: llmloop.GracePolicy{
-			Tools: graceRoundToolDefs(deps.MainToolDefs),
-			Messages: []llm.Message{llm.NewTextMessage("user",
-				"Your review budget is exhausted. This is your FINAL round. You may ONLY:\n"+
-					"- Call code_comment to submit any findings you have identified but not yet reported.\n"+
-					"- Call task_done if you have nothing more to report.\n"+
-					"No other tools are available. Do not attempt further analysis.")},
+			Tools:    graceRoundToolDefs(deps.MainToolDefs),
+			Messages: graceMessages(deps.Template),
 		},
 	})
 	return runner
+}
+
+var (
+	defaultFinalOnce sync.Once
+	defaultFinal     *template.LlmConversation
+)
+
+// graceMessages is the last-round instruction. A caller that loaded the
+// embedded template already has it; tests that build a partial template fall
+// back to that same file so the wording has one source.
+func graceMessages(tpl template.Template) []llm.Message {
+	conv := tpl.FinalRound
+	if conv == nil || len(conv.Messages) == 0 {
+		conv = defaultFinalRound()
+	}
+	if conv == nil {
+		return nil
+	}
+	out := make([]llm.Message, 0, len(conv.Messages))
+	for _, message := range conv.Messages {
+		out = append(out, llm.NewTextMessage(message.Role, message.Content))
+	}
+	return out
+}
+
+func defaultFinalRound() *template.LlmConversation {
+	defaultFinalOnce.Do(func() {
+		tpl, err := template.LoadDefault()
+		if err != nil {
+			return
+		}
+		defaultFinal = tpl.FinalRound
+	})
+	return defaultFinal
 }
 
 func (r *Runner) RunMainTask(ctx context.Context, messages []llm.Message, taskKey string) (bool, llmloop.MainLoopStop, error) {

@@ -169,9 +169,9 @@ func NewAgent(args Args) *Agent {
 
 // toLoopTemplate maps the scan-specific ScanTemplate onto the subset of
 // fields reviewtask.Runner reads from template.Template. The adapter only needs
-// MaxTokens / MaxToolRequestTimes / MemoryCompressionTask / ReLocationTask,
-// so we leave the diff-only fields (MainTask / PlanTask / ReviewFilterTask)
-// at their zero values.
+// MaxTokens / MaxToolRequestTimes / MemoryCompressionTask / ReLocationTask /
+// FinalRound, so we leave the diff-only fields (MainTask / PlanTask /
+// ReviewFilterTask) at their zero values.
 func toLoopTemplate(s template.ScanTemplate) template.Template {
 	return template.Template{
 		MemoryCompressionTask: s.MemoryCompressionTask,
@@ -179,6 +179,7 @@ func toLoopTemplate(s template.ScanTemplate) template.Template {
 		MaxCompletionTokens:   s.CompletionTokenLimit(),
 		MaxToolRequestTimes:   s.MaxToolRequestTimes,
 		ReLocationTask:        s.ReLocationTask,
+		FinalRound:            s.FinalRound,
 	}
 }
 

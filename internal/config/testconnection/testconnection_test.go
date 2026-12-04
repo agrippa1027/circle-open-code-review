@@ -4,6 +4,9 @@
 package testconnection
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -36,6 +39,26 @@ func TestLoadDefault(t *testing.T) {
 	}
 	if !hasUser {
 		t.Error("expected a user message")
+	}
+	want := map[string]string{
+		"system": "95c7f00515c2ce4d67157c07b0b4ef6c36998755e12b8aa2cfe3a0f40cfc7ba9",
+		"user":   "3752379854b76f3546077d6c85f0ec7db221fb9381e9b6e50131af3138e821fb",
+	}
+	for _, message := range conv.Messages {
+		sum := sha256.Sum256([]byte(message.Content))
+		if got := hex.EncodeToString(sum[:]); want[message.Role] != "" && got != want[message.Role] {
+			t.Errorf("%s prompt hash = %s, want %s", message.Role, got, want[message.Role])
+		}
+	}
+}
+
+func TestLoadConversationRejectsBrokenManifests(t *testing.T) {
+	if _, err := loadConversation([]byte("{")); err == nil || !strings.Contains(err.Error(), "unmarshal test task") {
+		t.Fatalf("json err = %v", err)
+	}
+	_, err := loadConversation([]byte(`{"TEST_TASK":{"messages":[{"role":"system","prompt_file":"missing.md"}]}}`))
+	if err == nil || !strings.Contains(err.Error(), "missing.md") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
