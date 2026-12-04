@@ -247,6 +247,7 @@ func TestCommandNeedsGit(t *testing.T) {
 		want bool
 	}{
 		{name: "review", cmd: &cobra.Command{Use: "review"}, want: true},
+		{name: "group", cmd: &cobra.Command{Use: "group"}, want: true},
 		{name: "scan", cmd: &cobra.Command{Use: "scan"}, want: true},
 		{name: "delegate", cmd: &cobra.Command{Use: "delegate"}, want: true},
 		{name: "version", cmd: &cobra.Command{Use: "version"}, want: false},

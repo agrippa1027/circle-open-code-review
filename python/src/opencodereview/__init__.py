@@ -47,6 +47,8 @@ __all__ = [
     "delegate_preview",
     "delegate_rules",
     "install",
+    "group_preview",
+    "group_review",
     "review",
     "review_preview",
     "scan",
@@ -76,6 +78,14 @@ def reset_default_client() -> None:
     global _default
     with _default_lock:
         _default = None
+
+
+def group_preview(**kwargs) -> dict:
+    return _client().group_preview(**kwargs)
+
+
+def group_review(**kwargs) -> dict:
+    return _client().group_review(**kwargs)
 
 
 def review(**kwargs) -> ReviewResult:

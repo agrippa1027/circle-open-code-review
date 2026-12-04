@@ -5,6 +5,7 @@ import unittest
 
 from opencodereview.command import (
     delegate_rules_command,
+    group_command,
     review_command,
     scan_command,
 )
@@ -53,6 +54,28 @@ class ScanCommandTest(unittest.TestCase):
     def test_empty_path_does_not_scan_the_repo(self):
         with self.assertRaises(ValueError):
             scan_command(path=[])
+
+
+class GroupCommandTest(unittest.TestCase):
+    def test_preview_does_not_call_a_model_flag(self):
+        args = group_command(manifest="group.json", preview=True)
+        self.assertEqual(
+            args,
+            ["--color", "never", "group", "preview", "--manifest", "group.json", "--format", "json"],
+        )
+
+    def test_review_forwards_resume_and_model(self):
+        args = group_command(manifest="group.json", resume="abc", provider="openai", model="m")
+        self.assertIn("review", args)
+        self.assertEqual(args[args.index("--resume") + 1], "abc")
+        self.assertEqual(args[args.index("--model") + 1], "m")
+        self.assertNotIn("--audience", args)
+
+    def test_manifest_is_required(self):
+        with self.assertRaises(ValueError):
+            group_command(manifest="  ")
+        with self.assertRaises(ValueError):
+            group_command(manifest="group.json", extra_args=["--format", "text"])
 
 
 class DelegateCommandTest(unittest.TestCase):
