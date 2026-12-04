@@ -158,6 +158,42 @@ def delegate_preview_command(
     return args
 
 
+def group_command(
+    *,
+    manifest: str,
+    preview: bool = False,
+    resume: str | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    contract_max_tokens: int | None = None,
+    extra_args: Sequence[str] | None = None,
+) -> list[str]:
+    """Build argv for ``ocr group preview`` or ``ocr group review``.
+
+    The manifest names the pinned members. Preview does not call a model.
+    """
+    if not isinstance(manifest, str) or not manifest.strip():
+        raise ValueError("group requires a manifest path")
+    args = [
+        "--color",
+        "never",
+        "group",
+        "preview" if preview else "review",
+        "--manifest",
+        manifest,
+        "--format",
+        "json",
+    ]
+    if not preview:
+        _opt(args, "--resume", resume)
+        _model_flags(args, provider, model)
+        _opt(args, "--effort", effort)
+        _opt(args, "--contract-max-tokens", contract_max_tokens)
+    args.extend(_extra(extra_args))
+    return args
+
+
 def delegate_rules_command(
     paths: Sequence[str],
     *,

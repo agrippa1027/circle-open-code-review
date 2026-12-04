@@ -16,6 +16,7 @@ from opencodereview.binary import resolve_binary
 from opencodereview.command import (
     delegate_preview_command,
     delegate_rules_command,
+    group_command,
     review_command,
     scan_command,
 )
@@ -311,6 +312,49 @@ class Client:
         return self._decoded(
             args,
             decode_delegate_rules,
+            process_timeout=process_timeout,
+            cwd=cwd,
+            env=env,
+            stream_stderr=stream_stderr,
+        )
+
+    def group_preview(self, *, manifest: str, **kwargs) -> dict:
+        """Run ``ocr group preview`` and return the pinned inventory."""
+        exec_kwargs = _pop_exec(kwargs)
+        if kwargs:
+            raise TypeError(f"unexpected group preview arguments: {sorted(kwargs)}")
+        return self.run_json(group_command(manifest=manifest, preview=True), **exec_kwargs)
+
+    def group_review(
+        self,
+        *,
+        manifest: str,
+        resume: str | None = None,
+        provider: str | None = None,
+        model: str | None = None,
+        effort: str | None = None,
+        contract_max_tokens: int | None = None,
+        extra_args: Sequence[str] | None = None,
+        process_timeout: float | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+        env: Mapping[str, str] | None = None,
+        stream_stderr: bool | None = None,
+    ) -> dict:
+        """Run ``ocr group review`` and return the contract result.
+
+        The CLI binary must include the group command. A non-zero exit raises
+        ``CLIError``.
+        """
+        return self.run_json(
+            group_command(
+                manifest=manifest,
+                resume=resume,
+                provider=provider,
+                model=model,
+                effort=effort,
+                contract_max_tokens=contract_max_tokens,
+                extra_args=extra_args,
+            ),
             process_timeout=process_timeout,
             cwd=cwd,
             env=env,
