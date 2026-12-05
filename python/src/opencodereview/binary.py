@@ -7,14 +7,13 @@ Resolution order:
 
 1. ``binary`` argument
 2. ``OCR_BINARY`` (the same variable the in-repo ACP adapter uses)
-3. a binary dropped in ``opencodereview/_vendor/`` for a local install
+3. the binary bundled in this install, ``opencodereview/_vendor/``
 4. a native ``opencodereview`` or ``ocr`` on ``PATH`` when ``OCR_USE_PATH=1``
 5. a checksum-verified download of the pinned GitHub release
 
-The published wheel is pure Python. It does not vendor a single-platform
-binary, because a universal wheel that contained one would install the wrong
-executable on every other platform. The default download is this repository's
-GitHub release, which is the build that includes ``ocr group``. Set
+A wheel from PyPI already contains step 3, so a normal install does not
+contact GitHub. Step 5 is the fallback for an editable checkout that has no
+bundled binary. ``OCR_VERSION`` only affects that fallback. Set
 ``OCR_RELEASE_URL`` and ``OCR_CHECKSUM_URL`` to download a different release.
 Both must be HTTPS. Placeholders are ``{version}``, ``{os}``, ``{arch}``,
 ``{ext}``, and ``{filename}``.

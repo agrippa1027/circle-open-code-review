@@ -130,6 +130,13 @@ class BinaryResolverTest(unittest.TestCase):
             "5c5c6475c4c3131620c2f2dd33cba92fbe5e554430454cb0ba01e01c3fccd1a3",
         )
 
+    def test_vendored_binary_skips_download(self):
+        with mock.patch("opencodereview.binary._vendored", return_value="/tmp/bundled"):
+            with mock.patch("opencodereview.binary._open") as open_url:
+                path = resolve_binary(version="9.9.9")
+        self.assertEqual(path, "/tmp/bundled")
+        open_url.assert_not_called()
+
     def test_download_is_verified_and_cached(self):
         filename = platform_spec()[2]
         payload = b"not-a-real-binary"

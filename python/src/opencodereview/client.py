@@ -36,9 +36,9 @@ from opencodereview.models import (
 class Client:
     """A handle on one CLI binary and one set of process defaults.
 
-    ``review`` and ``scan`` block until the CLI exits. They do not start the
-    download until the first call. Hold a client and reuse it; constructing a
-    new one per call rechecks the cached binary.
+    ``review`` and ``scan`` block until the CLI exits. They resolve the binary
+    on the first call. A PyPI install uses the binary bundled in the wheel.
+    Hold a client and reuse it; constructing a new one per call rechecks it.
 
     ``timeout`` is the CLI ``--timeout`` flag, in minutes. ``process_timeout``
     is the wall-clock limit for the subprocess, in seconds. They are different
@@ -76,7 +76,7 @@ class Client:
         self._resolved: str | None = None
 
     def binary_path(self) -> str:
-        """Return the CLI path, downloading a verified release on first use."""
+        """Return the CLI path, resolving the bundled binary on first use."""
         if self._resolved is None:
             self._resolved = resolve_binary(
                 binary=self.binary,

@@ -3,10 +3,11 @@
 
 """Console script that execs the native CLI.
 
-``ocr --install`` with no other arguments downloads the binary and prints its
-path. Every other invocation replaces this process on Unix so signals reach
-the CLI directly. Windows has no reliable exec, so the wrapper waits and
-returns the CLI exit code.
+``ocr --install`` with no other arguments resolves the bundled binary and
+prints its path. An editable install with no bundled binary downloads the
+pinned release instead. Every other invocation replaces this process on Unix
+so signals reach the CLI directly. Windows has no reliable exec, so the
+wrapper waits and returns the CLI exit code.
 """
 
 from __future__ import annotations
