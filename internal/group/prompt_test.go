@@ -95,8 +95,11 @@ func TestContractLLM_UsesTemplatePrompts(t *testing.T) {
 		t.Fatalf("requests = %d", len(client.requests))
 	}
 	first := client.requests[0].Messages
-	if len(first) < 2 || first[0].ExtractText() != prompts.ContractSystem || first[1].ExtractText() != prompts.ContractUser {
+	if len(first) < 2 || first[0].ExtractText() != prompts.ContractSystem || !strings.HasPrefix(first[1].ExtractText(), prompts.ContractUser) {
 		t.Fatal("contract prompts were not loaded from the template")
+	}
+	if !strings.Contains(first[1].ExtractText(), "subs") || !strings.Contains(first[1].ExtractText(), "telco") {
+		t.Fatal("staged member ids were not included in the first prompt")
 	}
 	last := client.requests[1].Messages[len(client.requests[1].Messages)-1].ExtractText()
 	if last != prompts.EmptyResponse {

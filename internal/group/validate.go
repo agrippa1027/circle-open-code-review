@@ -5,6 +5,7 @@ package group
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ func Validate(members []PinnedMember, findings []MemberFinding, sub Submission) 
 
 	seen := make(map[string]struct{}, len(sub.Reconciliation))
 	if len(sub.Reconciliation) != len(expected) {
-		return fmt.Errorf("reconciliation must account for every member finding")
+		return fmt.Errorf("reconciliation must account for every member finding%s", missingFindings(expected, sub.Reconciliation))
 	}
 	for i, item := range sub.Reconciliation {
 		if err := validateReconciliation(item, expected, finalIDs); err != nil {
@@ -105,7 +106,7 @@ func validateFinding(members map[string]PinnedMember, sources map[string]MemberF
 	}
 	member, ok := members[finding.MemberID]
 	if !ok {
-		return fmt.Errorf("unknown primary member %s", finding.MemberID)
+		return unknownPrimary(finding.MemberID, members)
 	}
 	if _, ok := severities[finding.Severity]; !ok {
 		return fmt.Errorf("severity %q is not allowed", finding.Severity)
@@ -132,6 +133,32 @@ func validateFinding(members map[string]PinnedMember, sources map[string]MemberF
 		return err
 	}
 	return validateEvidence(members, finding)
+}
+
+func unknownPrimary(id string, members map[string]PinnedMember) error {
+	list := memberIDListFromMap(members)
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("unknown primary member: member_id is required; copy one of: %s", list)
+	}
+	return fmt.Errorf("unknown primary member %s; copy one of: %s", id, list)
+}
+
+func missingFindings(expected map[string]MemberFinding, got []Reconciliation) string {
+	seen := make(map[string]struct{}, len(got))
+	for _, item := range got {
+		seen[item.MemberFindingID] = struct{}{}
+	}
+	var missing []string
+	for id := range expected {
+		if _, ok := seen[id]; !ok {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	sort.Strings(missing)
+	return "; missing " + strings.Join(missing, ", ")
 }
 
 func validateAnchor(member PinnedMember, path string, start, end int) error {

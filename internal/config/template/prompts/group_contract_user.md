@@ -1,10 +1,6 @@
 Compare the pinned group in this workspace.
 
-Read these files first:
-- group_context.json
-- member_findings.json
-- each member checkout named in group_context.json
-- each staged diff under <checkout>/.diffs/
+The staged contract packet below this prompt lists every member id, the pass-1 findings, and the diffs. Use that packet. Call submit_group_review as soon as the producer/consumer matrix is done. Read a workspace file only when a staged diff says it was truncated.
 
 Then:
 1. Inventory every changed request, response, event, column, config key, and feature flag.
@@ -13,7 +9,7 @@ Then:
 4. Check deploy order unless atomic_rollout is true: producer before consumer, consumer before producer, one side rolled back, old and new both live, and a required field absent during rollout.
 5. For two members of the same repository, look for overlapping edits and changes that only make sense after the other member lands. Do not merge the trees.
 6. Reconcile every pass-1 finding: preserved, merged, rejected_duplicate, or rejected_invalid. None may be dropped silently.
-7. Call submit_group_review once.
+7. Call submit_group_review once. member_id is the primary member. Copy member ids and member finding ids from the packet. Do not rename the field.
 
 Checklist, and nothing outside it:
 - field name, type, required or optional, null or omitted, enums, status codes, error semantics
