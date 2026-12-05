@@ -167,6 +167,7 @@ def group_command(
     model: str | None = None,
     effort: str | None = None,
     contract_max_tokens: int | None = None,
+    member_concurrency: int | None = None,
     extra_args: Sequence[str] | None = None,
 ) -> list[str]:
     """Build argv for ``ocr group preview`` or ``ocr group review``.
@@ -190,6 +191,7 @@ def group_command(
         _model_flags(args, provider, model)
         _opt(args, "--effort", effort)
         _opt(args, "--contract-max-tokens", contract_max_tokens)
+        _opt(args, "--member-concurrency", member_concurrency)
     args.extend(_extra(extra_args))
     return args
 

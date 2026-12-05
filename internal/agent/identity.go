@@ -39,9 +39,8 @@ type SealedInput struct {
 // skipping it would cost.
 //
 // The review that follows in the same command reports its own diff load and
-// selection, so this stays silent. stdout.Quiet is safe here for the reason it
-// documents: this is pre-flight work on the main goroutine, before any
-// concurrent output exists.
+// selection, so this stays silent. Quiet is refcounted, so a review running
+// beside this call keeps progress discarded until both finish.
 func ResolveIdentity(ctx context.Context, args Args) (*SealedInput, error) {
 	defer stdout.Quiet()()
 

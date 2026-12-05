@@ -65,10 +65,17 @@ class GroupCommandTest(unittest.TestCase):
         )
 
     def test_review_forwards_resume_and_model(self):
-        args = group_command(manifest="group.json", resume="abc", provider="openai", model="m")
+        args = group_command(
+            manifest="group.json",
+            resume="abc",
+            provider="openai",
+            model="m",
+            member_concurrency=2,
+        )
         self.assertIn("review", args)
         self.assertEqual(args[args.index("--resume") + 1], "abc")
         self.assertEqual(args[args.index("--model") + 1], "m")
+        self.assertEqual(args[args.index("--member-concurrency") + 1], "2")
         self.assertNotIn("--audience", args)
 
     def test_manifest_is_required(self):

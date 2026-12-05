@@ -12,7 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -107,13 +109,16 @@ func TestPin_MissingRef(t *testing.T) {
 }
 
 type fakeMembers struct {
+	mu       sync.Mutex
 	calls    []MemberReviewRequest
 	fail     string
 	comments map[string][]model.LlmComment
 }
 
 func (f *fakeMembers) Review(_ context.Context, req MemberReviewRequest) (MemberReviewResult, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, req)
+	f.mu.Unlock()
 	if req.Member.ID == f.fail {
 		return MemberReviewResult{SessionID: "sess-" + req.Member.ID}, errors.New("review exploded")
 	}
@@ -184,13 +189,18 @@ func TestRun_ReviewsThenContract(t *testing.T) {
 	if contract.calls != 1 || len(members.calls) != 2 {
 		t.Fatalf("calls members=%d contract=%d", len(members.calls), contract.calls)
 	}
-	if strings.Contains(members.calls[0].Background, "checkout") || strings.Contains(members.calls[0].Background, telcoPath(members)) {
-		t.Fatalf("background leaked sibling paths: %s", members.calls[0].Background)
+	byID := map[string]MemberReviewRequest{}
+	for _, call := range members.calls {
+		byID[call.Member.ID] = call
 	}
-	if members.calls[0].Member.BaseSHA == "" || members.calls[0].Member.HeadSHA == "" {
+	subsCall, telcoCall := byID["subs"], byID["telco"]
+	if strings.Contains(subsCall.Background, "checkout") || strings.Contains(subsCall.Background, telcoCall.Member.Repo) || strings.Contains(telcoCall.Background, subsCall.Member.Repo) {
+		t.Fatalf("background leaked sibling paths: %s", subsCall.Background)
+	}
+	if subsCall.Member.BaseSHA == "" || subsCall.Member.HeadSHA == "" {
 		t.Fatal("member review was not given the pin")
 	}
-	if members.calls[0].Member.BaseSHA == "main" {
+	if subsCall.Member.BaseSHA == "main" {
 		t.Fatal("member review received a branch name instead of a pinned SHA")
 	}
 	if result.SchemaVersion != SchemaVersion || result.Members[0].SessionID == "" {
@@ -202,15 +212,6 @@ func TestRun_ReviewsThenContract(t *testing.T) {
 			t.Fatalf("worktree leaked: %s", line)
 		}
 	}
-}
-
-func telcoPath(members *fakeMembers) string {
-	for _, call := range members.calls {
-		if call.Member.ID == "telco" {
-			return call.Member.Repo
-		}
-	}
-	return "telco-repo"
 }
 
 func worktrees(t *testing.T, repo string) []string {
@@ -480,5 +481,169 @@ func TestMemberBackground_DoesNotNameSiblings(t *testing.T) {
 	}
 	if !strings.Contains(got, "subs") || !strings.Contains(got, "contract task") {
 		t.Fatalf("background = %s", got)
+	}
+}
+
+type gateReviewer struct {
+	mu      sync.Mutex
+	calls   []string
+	entered chan struct{}
+	release <-chan struct{}
+	fail    string
+}
+
+func (g *gateReviewer) Review(ctx context.Context, req MemberReviewRequest) (MemberReviewResult, error) {
+	g.mu.Lock()
+	g.calls = append(g.calls, req.Member.ID)
+	g.mu.Unlock()
+	if g.entered != nil {
+		g.entered <- struct{}{}
+	}
+	if g.release != nil {
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return MemberReviewResult{SessionID: "sess-" + req.Member.ID}, ctx.Err()
+		}
+	}
+	if req.Member.ID == g.fail {
+		return MemberReviewResult{SessionID: "sess-" + req.Member.ID}, errors.New("review exploded")
+	}
+	return MemberReviewResult{SessionID: "sess-" + req.Member.ID, Comments: []model.LlmComment{{
+		Path: "a.go", Content: req.Member.ID, StartLine: 1,
+	}}}, nil
+}
+
+func (g *gateReviewer) callIDs() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.calls...)
+}
+
+func pendingPair(t *testing.T) (store, *stateFile, *Workspace) {
+	t.Helper()
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := &stateFile{
+		ID:   "11111111-1111-4111-8111-111111111111",
+		Name: "g",
+		Members: map[string]memberState{
+			"a": {Status: "pending"},
+			"b": {Status: "pending"},
+			"c": {Status: "pending"},
+		},
+	}
+	ws := &Workspace{Members: []PinnedMember{{ID: "a"}, {ID: "b"}, {ID: "c"}}}
+	return st, state, ws
+}
+
+func TestReviewMembers_OverlapsPendingMembers(t *testing.T) {
+	st, state, ws := pendingPair(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	reviewer := &gateReviewer{entered: entered, release: release}
+	done := make(chan error, 1)
+	go func() {
+		done <- reviewMembers(context.Background(), Options{Members: reviewer}, st, state, ws)
+	}()
+	for range 3 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("member reviews did not overlap")
+		}
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := st.Load(state.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		saved := loaded.Members[id]
+		if saved.Status != "reviewed" || len(saved.Findings) != 1 {
+			t.Fatalf("%s = %+v", id, saved)
+		}
+	}
+}
+
+func TestReviewMembers_FailureKeepsInFlightSibling(t *testing.T) {
+	st, state, ws := pendingPair(t)
+	ws.Members = ws.Members[:2]
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	reviewer := &gateReviewer{entered: entered, release: release, fail: "a"}
+	done := make(chan error, 1)
+	go func() {
+		done <- reviewMembers(context.Background(), Options{Members: reviewer}, st, state, ws)
+	}()
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("sibling was not started")
+		}
+	}
+	close(release)
+	err := <-done
+	if !errors.Is(err, ErrMemberFailed) {
+		t.Fatalf("error = %v", err)
+	}
+	loaded, err := st.Load(state.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Members["a"].Status != "failed" || loaded.Members["a"].SessionID != "sess-a" {
+		t.Fatalf("failed member = %+v", loaded.Members["a"])
+	}
+	if loaded.Members["b"].Status != "reviewed" || loaded.Members["b"].SessionID != "sess-b" {
+		t.Fatalf("sibling = %+v", loaded.Members["b"])
+	}
+}
+
+func TestReviewMembers_ConcurrencyOneStopsAfterFailure(t *testing.T) {
+	st, state, ws := pendingPair(t)
+	reviewer := &gateReviewer{fail: "a"}
+	err := reviewMembers(context.Background(), Options{Members: reviewer, MemberConcurrency: 1}, st, state, ws)
+	if !errors.Is(err, ErrMemberFailed) {
+		t.Fatalf("error = %v", err)
+	}
+	if got := reviewer.callIDs(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("calls = %v", got)
+	}
+	if state.Members["b"].Status == "reviewed" || state.Members["c"].Status == "reviewed" {
+		t.Fatal("later members ran after the failure")
+	}
+}
+
+func TestReviewMembers_CancelDoesNotHang(t *testing.T) {
+	st, state, ws := pendingPair(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	reviewer := &gateReviewer{entered: entered, release: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() {
+		done <- reviewMembers(ctx, Options{Members: reviewer, MemberConcurrency: 1}, st, state, ws)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first member did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled run succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled run hung")
+	}
+	if got := reviewer.callIDs(); len(got) != 1 {
+		t.Fatalf("calls = %v", got)
 	}
 }
