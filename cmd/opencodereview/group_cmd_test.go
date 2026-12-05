@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alibaba/open-code-review/internal/group"
@@ -44,6 +45,13 @@ func TestMemberReviewOptions_UsesPin(t *testing.T) {
 	}, groupOptions{})
 	if empty.commit != "root" || empty.from != "" || empty.resume != "ses" {
 		t.Fatalf("empty-base options = %+v", empty)
+	}
+}
+
+func TestValidateGroupOptions_RejectsNegativeMemberConcurrency(t *testing.T) {
+	opts := groupOptions{manifest: "group.json", memberConcurrency: -1}
+	if err := validateGroupOptions(&opts, true); err == nil {
+		t.Fatal("negative member concurrency accepted")
 	}
 }
 
@@ -107,12 +115,15 @@ func TestExecuteGroupReview_FakeReviewers(t *testing.T) {
 	if err := os.WriteFile(manifest, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
 	var seen []group.MemberReviewRequest
 	orig := newGroupReviewers
 	t.Cleanup(func() { newGroupReviewers = orig })
 	newGroupReviewers = func(context.Context, groupOptions) (group.MemberReviewer, group.ContractReviewer, error) {
 		return reviewerFunc(func(_ context.Context, req group.MemberReviewRequest) (group.MemberReviewResult, error) {
+				mu.Lock()
 				seen = append(seen, req)
+				mu.Unlock()
 				return group.MemberReviewResult{
 					SessionID: "ses-" + req.Member.ID,
 					Comments:  []model.LlmComment{{Path: "api.go", Content: "note", StartLine: 1}},
@@ -135,11 +146,14 @@ func TestExecuteGroupReview_FakeReviewers(t *testing.T) {
 	if len(seen) != 2 {
 		t.Fatalf("member reviews = %d", len(seen))
 	}
-	if seen[0].Member.BaseSHA == "" || seen[0].Member.HeadSHA == "" {
-		t.Fatal("review was not pinned")
-	}
-	if strings.Contains(seen[0].Background, seen[1].Member.Repo) {
-		t.Fatal("background included the other repo")
+	for i, call := range seen {
+		other := seen[1-i]
+		if call.Member.BaseSHA == "" || call.Member.HeadSHA == "" {
+			t.Fatal("review was not pinned")
+		}
+		if strings.Contains(call.Background, other.Member.Repo) {
+			t.Fatal("background included the other repo")
+		}
 	}
 	body, err := os.ReadFile(out)
 	if err != nil {

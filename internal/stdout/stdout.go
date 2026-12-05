@@ -10,8 +10,10 @@ import (
 )
 
 var (
-	w  io.Writer = os.Stdout
-	mu sync.RWMutex
+	w          io.Writer = os.Stdout
+	mu         sync.RWMutex
+	quietDepth int
+	quietSaved io.Writer
 )
 
 // Writer returns the current progress writer, possibly styled, redirected or discarded.
@@ -26,19 +28,31 @@ func Writer() io.Writer {
 //
 //	defer stdout.Quiet()()
 //
-// WARNING: Quiet must ONLY be called from the main goroutine, before spawning
-// any concurrent work that writes to stdout, and its returned cleanup must be
-// deferred in the same goroutine. Never call Quiet from multiple goroutines
-// concurrently — it is not designed for nested or parallel silencing.
+// Overlapping calls are counted. Output stays discarded until the last
+// cleanup runs, and a cleanup is safe to call more than once. Swap is still
+// single-goroutine: do not Swap while another goroutine holds Quiet.
 func Quiet() func() {
 	mu.Lock()
-	old := w
-	w = io.Discard
+	if quietDepth == 0 {
+		quietSaved = w
+		w = io.Discard
+	}
+	quietDepth++
 	mu.Unlock()
+	var once sync.Once
 	return func() {
-		mu.Lock()
-		w = old
-		mu.Unlock()
+		once.Do(func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if quietDepth == 0 {
+				return
+			}
+			quietDepth--
+			if quietDepth == 0 {
+				w = quietSaved
+				quietSaved = nil
+			}
+		})
 	}
 }
 

@@ -5,8 +5,10 @@ package group
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -54,6 +56,9 @@ type Options struct {
 	Git          *gitcmd.Runner
 	Members      MemberReviewer
 	Contract     ContractReviewer
+	// MemberConcurrency is how many member reviews run at once.
+	// Zero runs every pending member together.
+	MemberConcurrency int
 }
 
 // LoadPreview resolves the manifest and lists each member's changed files.
@@ -71,8 +76,9 @@ func LoadPreview(ctx context.Context, manifestPath string, runner *gitcmd.Runner
 	}, nil
 }
 
-// Run reviews every member, then runs the contract task. A member failure
-// returns no result. The group id is set on the error so the run can be resumed.
+// Run reviews every member, then runs the contract task. Member reviews run
+// concurrently. A member failure returns no result. The group id is set on
+// the error so the run can be resumed.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.Members == nil || opts.Contract == nil {
 		return nil, fmt.Errorf("group review requires a member reviewer and a contract reviewer")
@@ -230,44 +236,131 @@ func applySaved(members *[]PinnedMember, state stateFile) {
 	}
 }
 
+// reviewMembers reviews each pending member. MemberConcurrency limits how
+// many run at once; zero means all of them. A failure does not cancel a
+// review that has already started, and it does not start another. Each
+// finished review is saved before another may be saved, so resume can skip it.
 func reviewMembers(ctx context.Context, opts Options, st store, state *stateFile, ws *Workspace) error {
+	pending := make([]int, 0, len(ws.Members))
 	for i := range ws.Members {
-		member := &ws.Members[i]
-		saved := state.Members[member.ID]
-		if saved.Status == "reviewed" {
+		if state.Members[ws.Members[i].ID].Status == "reviewed" {
 			continue
 		}
-		background, err := MemberBackground(state.Name, member.ID, state.Context)
-		if err != nil {
-			return err
+		pending = append(pending, i)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	limit := memberParallelism(opts.MemberConcurrency, len(pending))
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var launchErr error
+	stop := false
+	errs := make([]error, len(ws.Members))
+
+	for _, i := range pending {
+		if err := ctx.Err(); err != nil {
+			launchErr = err
+			break
 		}
-		result, err := opts.Members.Review(ctx, MemberReviewRequest{
-			GroupName:  state.Name,
-			Background: background,
-			Member:     *member,
-		})
-		if result.SessionID != "" {
-			member.SessionID = result.SessionID
+		mu.Lock()
+		halted := stop
+		mu.Unlock()
+		if halted {
+			break
 		}
-		if err != nil {
-			state.Members[member.ID] = memberState{
-				Status:    "failed",
-				SessionID: member.SessionID,
-				Error:     err.Error(),
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			launchErr = ctx.Err()
+		}
+		if launchErr != nil {
+			break
+		}
+		mu.Lock()
+		halted = stop
+		mu.Unlock()
+		if halted || ctx.Err() != nil {
+			<-sem
+			if err := ctx.Err(); err != nil {
+				launchErr = err
 			}
-			state.Status = "failed"
-			_ = st.Save(*state)
-			return fmt.Errorf("%w: %s: %v", ErrMemberFailed, member.ID, err)
+			break
 		}
-		member.Findings = stampFindings(member.ID, result.Comments)
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			err := reviewOneMember(ctx, opts, st, state, &ws.Members[i], &mu)
+			if err != nil {
+				errs[i] = err
+				mu.Lock()
+				stop = true
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	return firstReviewError(errs, launchErr)
+}
+
+func memberParallelism(requested, pending int) int {
+	if pending < 1 {
+		return 1
+	}
+	if requested <= 0 || requested > pending {
+		return pending
+	}
+	return requested
+}
+
+func firstReviewError(errs []error, fallback error) error {
+	var failed []error
+	for _, err := range errs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) == 0 {
+		return fallback
+	}
+	return errors.Join(failed...)
+}
+
+func reviewOneMember(ctx context.Context, opts Options, st store, state *stateFile, member *PinnedMember, mu *sync.Mutex) error {
+	background, err := MemberBackground(state.Name, member.ID, state.Context)
+	if err != nil {
+		return err
+	}
+	result, err := opts.Members.Review(ctx, MemberReviewRequest{
+		GroupName:  state.Name,
+		Background: background,
+		Member:     *member,
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if result.SessionID != "" {
+		member.SessionID = result.SessionID
+	}
+	if err != nil {
 		state.Members[member.ID] = memberState{
-			Status:    "reviewed",
+			Status:    "failed",
 			SessionID: member.SessionID,
-			Findings:  member.Findings,
+			Error:     err.Error(),
 		}
-		if err := st.Save(*state); err != nil {
-			return err
-		}
+		state.Status = "failed"
+		_ = st.Save(*state)
+		return fmt.Errorf("%w: %s: %w", ErrMemberFailed, member.ID, err)
+	}
+	member.Findings = stampFindings(member.ID, result.Comments)
+	state.Members[member.ID] = memberState{
+		Status:    "reviewed",
+		SessionID: member.SessionID,
+		Findings:  member.Findings,
+	}
+	if err := st.Save(*state); err != nil {
+		return err
 	}
 	return nil
 }

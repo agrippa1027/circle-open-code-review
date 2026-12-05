@@ -27,6 +27,7 @@ type groupOptions struct {
 	model             string
 	effort            string
 	concurrency       int
+	memberConcurrency int
 	concurrentTimeout int
 	maxTools          int
 	maxGitProcs       int
@@ -45,7 +46,8 @@ var groupCmd = &cobra.Command{
 	Long: `Review related changes across repositories without merging them.
 
 A group runs an ordinary review of each pinned member, then one contract task
-that compares those diffs. ocr review is not given the other checkouts.`,
+that compares those diffs. Member reviews run at the same time. ocr review is
+not given the other checkouts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return cmd.Help()
@@ -94,6 +96,7 @@ func init() {
 	groupReviewCmd.Flags().StringVar(&groupOpts.rulePath, "rule", "", "path to JSON file with system review rules")
 	groupReviewCmd.Flags().StringVar(&groupOpts.excludes, "exclude", "", "comma-separated gitignore-style patterns to exclude")
 	groupReviewCmd.Flags().IntVar(&groupOpts.concurrency, "concurrency", 8, "max concurrent subtasks in each member review")
+	groupReviewCmd.Flags().IntVar(&groupOpts.memberConcurrency, "member-concurrency", 0, "max member reviews at once (0 = every member). --concurrency still limits subtasks inside each member")
 	groupReviewCmd.Flags().IntVar(&groupOpts.concurrentTimeout, "timeout", 15, "concurrent task budget in minutes for each member review")
 	groupReviewCmd.Flags().IntVar(&groupOpts.maxTools, "max-tools", 0, "max tool call rounds per subtask (0 = template default)")
 	groupReviewCmd.Flags().IntVar(&groupOpts.maxGitProcs, "max-git-procs", 16, "max concurrent git subprocesses")
@@ -114,6 +117,9 @@ func validateGroupOptions(opts *groupOptions, review bool) error {
 	opts.outputFormat = format
 	if review && opts.contractMaxTokens < 0 {
 		return fmt.Errorf("--contract-max-tokens must be a non-negative integer")
+	}
+	if review && opts.memberConcurrency < 0 {
+		return fmt.Errorf("--member-concurrency must be a non-negative integer")
 	}
 	return nil
 }
@@ -156,10 +162,11 @@ func executeGroupReview(ctx context.Context, opts groupOptions) error {
 		return err
 	}
 	result, err := group.Run(ctx, group.Options{
-		ManifestPath: opts.manifest,
-		ResumeID:     opts.resume,
-		Members:      members,
-		Contract:     contract,
+		ManifestPath:      opts.manifest,
+		ResumeID:          opts.resume,
+		Members:           members,
+		Contract:          contract,
+		MemberConcurrency: opts.memberConcurrency,
 	})
 	if err != nil {
 		var runErr *group.RunError

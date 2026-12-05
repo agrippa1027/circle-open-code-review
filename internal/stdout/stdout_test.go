@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"sync"
 	"testing"
 )
 
@@ -26,10 +27,45 @@ func TestQuiet(t *testing.T) {
 	}
 
 	restore()
+	restore()
 
 	w = Writer()
 	if w != os.Stdout {
 		t.Error("expected Writer to be os.Stdout after restore")
+	}
+}
+
+func TestQuiet_OverlappingRestoresLast(t *testing.T) {
+	first := Quiet()
+	second := Quiet()
+	if Writer() != io.Discard {
+		t.Fatal("overlapping Quiet did not discard")
+	}
+	first()
+	if Writer() != io.Discard {
+		t.Fatal("first restore un-quieted an overlapping Quiet")
+	}
+	second()
+	second()
+	if Writer() != os.Stdout {
+		t.Fatal("last restore did not return stdout")
+	}
+}
+
+func TestQuiet_Concurrent(t *testing.T) {
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Go(func() {
+			restore := Quiet()
+			if Writer() != io.Discard {
+				t.Error("concurrent Quiet did not discard")
+			}
+			restore()
+		})
+	}
+	workers.Wait()
+	if Writer() != os.Stdout {
+		t.Fatal("stdout was not restored after concurrent Quiet")
 	}
 }
 
