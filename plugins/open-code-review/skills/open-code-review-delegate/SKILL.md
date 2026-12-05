@@ -189,7 +189,7 @@ If the user requested "review and fix":
 ### Recovering Oversized Background Context
 
 `--background-file` has two independent limits. The raw file must not exceed
-1 MiB, and the sanitized content must not exceed 8000 characters. Either
+10 MiB, and the sanitized content must not exceed 80000 characters. Either
 condition aborts the command. When the command reports either limit:
 
 1. Do not silently truncate the source file.

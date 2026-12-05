@@ -29,7 +29,7 @@ OCR yapılandırıldıktan sonra, `main` dalının bulunduğu deponun kök dizin
 ocr review --from main --to HEAD --background-file docs/requirements/checkout.md
 ```
 
-`--background-file` tüm inceleme için bağlam sağlar. OCR'yi bir alt dizinde çalıştırsanız bile göreli yollar **deponun kök dizinine** göre çözümlenir. Dosyanın tam konumunu da belirtebilirsiniz. `--background-file` ve `--background` seçeneklerini birlikte kullanırsanız OCR yalnızca dosyadaki metni okur. `--background` ile yazdığınız metni dikkate almaz. Yalnızca gerekli bilgileri ekleyin: OCR, temizlenmiş metin 2.000 karakteri aşarsa uyarı verir; 8.000 karakteri aşarsa girdiyi reddeder. Dosyanın temizleme öncesindeki boyutu en fazla 1 MiB olmalı ve temizleme sonrasında metin boş kalmamalıdır.
+`--background-file` tüm inceleme için bağlam sağlar. OCR'yi bir alt dizinde çalıştırsanız bile göreli yollar **deponun kök dizinine** göre çözümlenir. Dosyanın tam konumunu da belirtebilirsiniz. `--background-file` ve `--background` seçeneklerini birlikte kullanırsanız OCR yalnızca dosyadaki metni okur. `--background` ile yazdığınız metni dikkate almaz. Yalnızca gerekli bilgileri ekleyin: OCR, temizlenmiş metin 20.000 karakteri aşarsa uyarı verir; 80.000 karakteri aşarsa girdiyi reddeder. Dosyanın temizleme öncesindeki boyutu en fazla 10 MiB olmalı ve temizleme sonrasında metin boş kalmamalıdır.
 
 ## Kurum içi bilgi tabanındaki gereksinimler {#requirements-from-an-internal-knowledge-base}
 
