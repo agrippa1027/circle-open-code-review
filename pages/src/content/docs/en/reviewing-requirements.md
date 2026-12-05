@@ -36,8 +36,8 @@ ocr review --from main --to HEAD --background-file docs/requirements/checkout.md
 from the **repository root**, even when you invoke OCR in a subdirectory;
 absolute paths also work. If you also pass `--background`, the file takes
 precedence and the inline text is ignored. Keep the file focused: OCR warns above
-2,000 characters and rejects content above 8,000 characters, counted after
-sanitization. The input file must be at most 1 MiB and nonempty after sanitization.
+20,000 characters and rejects content above 80,000 characters, counted after
+sanitization. The input file must be at most 10 MiB and nonempty after sanitization.
 
 ## Requirements from an internal knowledge base
 

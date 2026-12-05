@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	backgroundSoftLimit    = 2000
-	backgroundHardLimit    = 8000
+	backgroundSoftLimit    = 20000
+	backgroundHardLimit    = 80000
 	backgroundOpenTag      = "<ocr_user_background>"
 	backgroundCloseTag     = "</ocr_user_background>"
-	maxBackgroundFileBytes = 1 << 20 // 1 MB
+	maxBackgroundFileBytes = 10 << 20 // 10 MB
 )
 
 var multiNewline = regexp.MustCompile(`\n{3,}`)
