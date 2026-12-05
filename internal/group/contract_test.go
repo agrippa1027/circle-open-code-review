@@ -6,6 +6,7 @@ package group
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,6 +107,59 @@ func TestContractLLM_StopsAfterCorrections(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "contract review failed") {
 		t.Fatalf("error = %v", err)
 	}
+}
+
+func TestContractLLM_StagesInputsAndRequiresSubmit(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "group_context.json"), []byte("{\"name\":\"onboarding\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "member_findings.json"), []byte("[]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client := &scriptedLLM{}
+	_, err := (ContractLLM{Client: client}).Review(context.Background(), contractReq(dir))
+	if err == nil || !strings.Contains(err.Error(), "no submit_group_review call") {
+		t.Fatalf("error = %v", err)
+	}
+	if len(client.requests) != contractRounds {
+		t.Fatalf("requests = %d, want %d", len(client.requests), contractRounds)
+	}
+	first := messageText(client.requests[0])
+	if !strings.Contains(first, "group_context.json") || !strings.Contains(first, "onboarding") || !strings.Contains(first, "member_findings.json") {
+		t.Fatalf("staged inputs missing: %s", first)
+	}
+	last := client.requests[contractRounds-1]
+	if last.ToolChoice != "required" || len(last.Tools) != 1 || last.Tools[0].Function.Name != "submit_group_review" {
+		t.Fatalf("final request tools = %+v choice = %q", last.Tools, last.ToolChoice)
+	}
+	if !strings.Contains(messageText(last), contractSubmitReminder) {
+		t.Fatalf("final request missing submit reminder: %s", messageText(last))
+	}
+	early := client.requests[0]
+	if early.ToolChoice != "" || len(early.Tools) != 2 {
+		t.Fatalf("first request tools = %+v choice = %q", early.Tools, early.ToolChoice)
+	}
+	for i, req := range client.requests {
+		if err := alternatingRoles(req.Messages); err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+	}
+}
+
+func alternatingRoles(messages []llm.Message) error {
+	var previous string
+	for _, msg := range messages {
+		role := msg.Role
+		if role == "tool" {
+			role = "user"
+		}
+		if role == previous && role != "assistant" {
+			return fmt.Errorf("consecutive %s turns", role)
+		}
+		previous = role
+	}
+	return nil
 }
 
 func TestContractLLM_EscapeIsAToolError(t *testing.T) {

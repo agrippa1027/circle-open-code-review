@@ -114,6 +114,20 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if err := ws.writeInputs(manifest.Name, manifest.Context, manifest.AtomicRollout, findings); err != nil {
 		return nil, &RunError{ID: state.ID, Err: err}
 	}
+	// Members are already saved. Persist that before the contract call so a
+	// kill during the call can resume without reviewing them again. The
+	// workspace itself is removed when the run returns.
+	if err := checkpointContract(st, &state); err != nil {
+		return nil, &RunError{ID: state.ID, Err: err}
+	}
+	defer func() {
+		if state.Status != "contract" {
+			return
+		}
+		state.Status = "failed"
+		_ = st.Save(state)
+	}()
+	logProgress("group %s contract review (retry with: --resume %s)", state.ID, state.ID)
 	submission, err := opts.Contract.Review(ctx, ContractRequest{
 		Workspace:     ws.Root,
 		Name:          manifest.Name,
@@ -123,14 +137,14 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		Findings:      findings,
 	})
 	if err != nil {
-		state.Status = "failed"
-		_ = st.Save(state)
-		return nil, &RunError{ID: state.ID, Err: fmt.Errorf("%w: %v", ErrContract, err)}
+		err = failContract(st, &state, err)
+		logProgress("group %s %v", state.ID, err)
+		return nil, &RunError{ID: state.ID, Err: err}
 	}
 	if err := Validate(ws.Members, findings, submission); err != nil {
-		state.Status = "failed"
-		_ = st.Save(state)
-		return nil, &RunError{ID: state.ID, Err: fmt.Errorf("%w: %v", ErrContract, err)}
+		err = failContract(st, &state, err)
+		logProgress("group %s %v", state.ID, err)
+		return nil, &RunError{ID: state.ID, Err: err}
 	}
 	result := buildResult(state.ID, manifest, ws.Members, submission)
 	state.Status = "completed"
@@ -187,6 +201,28 @@ func begin(st store, opts Options, manifest Manifest, members []PinnedMember) (s
 		return stateFile{}, err
 	}
 	return state, nil
+}
+
+func checkpointContract(st store, state *stateFile) error {
+	state.Status = "contract"
+	if err := st.Save(*state); err != nil {
+		return fmt.Errorf("save group %s before contract review: %w", state.ID, err)
+	}
+	return nil
+}
+
+func failContract(st store, state *stateFile, err error) error {
+	state.Status = "failed"
+	if saveErr := st.Save(*state); saveErr != nil {
+		err = errors.Join(err, fmt.Errorf("save group %s: %w", state.ID, saveErr))
+	}
+	if err == nil {
+		err = ErrContract
+	}
+	if errors.Is(err, ErrContract) {
+		return err
+	}
+	return fmt.Errorf("%w: %v", ErrContract, err)
 }
 
 func newState(id, manifestPath string, manifest Manifest, members []PinnedMember) stateFile {

@@ -741,12 +741,15 @@ func TestHTTPClientWithHeaderTimeout(t *testing.T) {
 	want := timeout + responseHeaderTimeoutMargin
 	c := httpClientWithHeaderTimeout(timeout)
 
-	tr, ok := c.Transport.(*http.Transport)
+	tr, ok := httpTransport(c)
 	if !ok {
 		t.Fatalf("Transport = %T, want *http.Transport", c.Transport)
 	}
 	if tr.ResponseHeaderTimeout != want {
 		t.Fatalf("ResponseHeaderTimeout = %v, want %v", tr.ResponseHeaderTimeout, want)
+	}
+	if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout != connPingTimeout {
+		t.Fatalf("SendPingTimeout = %+v, want %s", tr.HTTP2, connPingTimeout)
 	}
 	// The margin must exceed the request timeout so the context deadline fires first.
 	if tr.ResponseHeaderTimeout <= timeout {
@@ -761,7 +764,7 @@ func TestHTTPClientWithHeaderTimeout(t *testing.T) {
 	// become the bare margin, so a "no timeout" config is not silently bounded.
 	for _, d := range []time.Duration{0, -time.Second} {
 		zc := httpClientWithHeaderTimeout(d)
-		ztr, ok := zc.Transport.(*http.Transport)
+		ztr, ok := httpTransport(zc)
 		if !ok {
 			t.Fatalf("timeout %v: Transport = %T, want *http.Transport", d, zc.Transport)
 		}
