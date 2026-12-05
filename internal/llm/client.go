@@ -56,6 +56,13 @@ var bedrockConfigLoadTimeout = 60 * time.Second
 // 10-minute default.
 const responseHeaderTimeoutMargin = 30 * time.Second
 
+// connPingTimeout is how long an HTTP/2 connection may receive no frames before
+// a ping health check. A peer that has already closed the socket can leave the
+// request parked on the HTTP/2 condition variable until the request timeout;
+// the ping write fails immediately on that socket and wakes the wait. A live
+// server answers the ping, so a slow model response is not cut short.
+const connPingTimeout = 15 * time.Second
+
 // httpClientWithHeaderTimeout returns an HTTP client whose ResponseHeaderTimeout is
 // the request timeout plus responseHeaderTimeoutMargin, overriding the openai-go and
 // anthropic-sdk-go hardcoded 10-minute default (which each applies unless a client is
@@ -65,16 +72,31 @@ const responseHeaderTimeoutMargin = 30 * time.Second
 // SDKs' "no timeout" semantics; the callers clamp to a positive value first, so this
 // only guards a direct call. Package var, not func, so a test can assert each
 // constructor installs it, same as bedrockConfigLoadTimeout.
+//
+// The transport is wrapped so a TCP close cancels the in-flight request instead
+// of waiting out OCR_LLM_TIMEOUT.
 var httpClientWithHeaderTimeout = func(timeout time.Duration) *http.Client {
 	t, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
-		return &http.Client{Transport: http.DefaultTransport}
+		return &http.Client{Transport: &closeWatchTransport{base: http.DefaultTransport}}
 	}
 	t = t.Clone()
 	if timeout > 0 {
 		t.ResponseHeaderTimeout = timeout + responseHeaderTimeoutMargin
 	}
-	return &http.Client{Transport: t}
+	enableConnPing(t)
+	return &http.Client{Transport: &closeWatchTransport{base: t}}
+}
+
+func enableConnPing(t *http.Transport) {
+	h2 := &http.HTTP2Config{}
+	if t.HTTP2 != nil {
+		*h2 = *t.HTTP2
+	}
+	if h2.SendPingTimeout == 0 {
+		h2.SendPingTimeout = connPingTimeout
+	}
+	t.HTTP2 = h2
 }
 
 // defaultAnthropicMaxTokens is used when ChatRequest.MaxTokens is unset.

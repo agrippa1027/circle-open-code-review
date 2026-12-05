@@ -332,6 +332,138 @@ func TestRun_StalePinRefuses(t *testing.T) {
 	}
 }
 
+func TestRun_ContractFailureKeepsMembersForResume(t *testing.T) {
+	path, _, _ := twoFeatureManifest(t)
+	stateDir := t.TempDir()
+	buf := captureProgress(t)
+	members := &fakeMembers{comments: map[string][]model.LlmComment{
+		"subs": {{Path: "api.go", StartLine: 2, Content: "nil check", Severity: "low", Category: "bug"}},
+	}}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	contract := &blockingContract{started: started, release: release, err: errors.New("connection closed")}
+	done := make(chan error, 1)
+	go func() {
+		_, err := Run(context.Background(), Options{
+			ManifestPath: path,
+			StateDir:     stateDir,
+			Git:          gitcmd.New(2),
+			Members:      members,
+			Contract:     contract,
+		})
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("contract review did not start")
+	}
+	entries, err := os.ReadDir(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("state files = %d", len(entries))
+	}
+	st, err := openStore(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSuffix(entries[0].Name(), ".json")
+	saved, err := st.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != "contract" {
+		t.Fatalf("status during contract call = %s, want contract", saved.Status)
+	}
+	if saved.Members["subs"].Status != "reviewed" || len(saved.Members["subs"].Findings) != 1 {
+		t.Fatalf("findings during contract call = %+v", saved.Members["subs"])
+	}
+	if !strings.Contains(buf.String(), "group "+id+" contract review (retry with: --resume "+id+")") {
+		t.Fatalf("log = %q", buf.String())
+	}
+	close(release)
+	err = <-done
+	var runErr *RunError
+	if !errors.As(err, &runErr) || runErr.ID != id || !errors.Is(err, ErrContract) || !strings.Contains(err.Error(), "connection closed") {
+		t.Fatalf("error = %v", err)
+	}
+	if strings.Count(err.Error(), "contract review failed") != 1 {
+		t.Fatalf("error wrapped twice: %v", err)
+	}
+	saved, err = st.Load(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != "failed" || saved.Members["subs"].Status != "reviewed" || len(saved.Members["subs"].Findings) != 1 {
+		t.Fatalf("saved after failure = %+v", saved)
+	}
+	if !strings.Contains(buf.String(), "contract review failed:") {
+		t.Fatalf("failure was not logged: %q", buf.String())
+	}
+
+	members.calls = nil
+	retry := &fakeContract{sub: Submission{
+		ReviewedMemberIDs: []string{"subs", "telco"},
+		Reconciliation: []Reconciliation{{
+			MemberFindingID: "subs:0",
+			Action:          "rejected_invalid",
+			Reason:          "Local nil check, not a contract issue.",
+		}},
+	}}
+	result, err := Run(context.Background(), Options{
+		ManifestPath: path,
+		ResumeID:     id,
+		StateDir:     stateDir,
+		Git:          gitcmd.New(2),
+		Members:      members,
+		Contract:     retry,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(members.calls) != 0 {
+		t.Fatalf("resume re-reviewed %v", memberIDs(members.calls))
+	}
+	if retry.calls != 1 || result.ID != id {
+		t.Fatalf("resume contract calls = %d id = %s", retry.calls, result.ID)
+	}
+}
+
+type blockingContract struct {
+	started chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (b *blockingContract) Review(_ context.Context, req ContractRequest) (Submission, error) {
+	if _, err := os.Stat(filepath.Join(req.Workspace, "member_findings.json")); err != nil {
+		return Submission{}, err
+	}
+	close(b.started)
+	<-b.release
+	if b.err != nil {
+		return Submission{}, b.err
+	}
+	return Submission{ReviewedMemberIDs: []string{"subs", "telco"}}, nil
+}
+
+func captureProgress(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	progressMu.Lock()
+	old := progressOut
+	progressOut = &buf
+	progressMu.Unlock()
+	t.Cleanup(func() {
+		progressMu.Lock()
+		progressOut = old
+		progressMu.Unlock()
+	})
+	return &buf
+}
+
 func TestRun_InvalidContractWritesNoSuccess(t *testing.T) {
 	path, _, _ := twoFeatureManifest(t)
 	_, err := Run(context.Background(), Options{
