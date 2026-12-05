@@ -33,7 +33,7 @@ func TestLoadGroupDefault(t *testing.T) {
 			t.Errorf("contract prompts missing %q", want)
 		}
 	}
-	if tpl.EmptyResponse != "Call read_group_file or submit_group_review. Do not answer in prose." {
+	if tpl.EmptyResponse != "Call submit_group_review now. member_id must be copied from the staged member ids. Do not answer in prose." {
 		t.Fatalf("empty response = %q", tpl.EmptyResponse)
 	}
 }

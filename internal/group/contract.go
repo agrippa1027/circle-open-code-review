@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	contractRounds         = 16
+	contractRounds         = 8
 	contractCorrections    = 2
 	contractSubmitWindow   = 2
 	maxReadBytes           = 256 * 1024
 	maxReadLines           = 400
-	contractSubmitReminder = "Stop reading files. Call submit_group_review now. reviewed_member_ids must name every member. reconciliation must account for every member finding. Do not answer in prose."
+	contractSubmitReminder = "Stop reading. Call submit_group_review now. member_id must be copied from the staged member ids. reviewed_member_ids must name every member. reconciliation must account for every member finding. Do not answer in prose."
 )
 
 // ContractLLM is the contract task. Its tools can read the group workspace
@@ -48,7 +48,7 @@ func (c ContractLLM) Review(ctx context.Context, req ContractRequest) (Submissio
 		llm.NewTextMessage("system", system),
 		llm.NewTextMessage("user", user),
 	}
-	if preface := stagedInputs(req.Workspace); preface != "" {
+	if preface := contractPreface(req); preface != "" {
 		// A second user turn is rejected by providers that require alternating roles.
 		messages[len(messages)-1] = llm.NewTextMessage("user", user+"\n\n"+preface)
 	}
@@ -59,7 +59,7 @@ func (c ContractLLM) Review(ctx context.Context, req ContractRequest) (Submissio
 	)
 	logProgress("contract review calling model")
 	for round := 0; round < contractRounds; round++ {
-		tools, choice := contractTools(round)
+		tools, choice := contractTools(round, req.Members)
 		if !reminded && round >= contractRounds-contractSubmitWindow {
 			messages = appendTurn(messages, contractSubmitReminder)
 			reminded = true
@@ -126,11 +126,29 @@ func appendTurn(messages []llm.Message, text string) []llm.Message {
 	return append(messages, llm.NewTextMessage("user", text))
 }
 
-func contractTools(round int) ([]llm.ToolDef, string) {
+func contractTools(round int, members []PinnedMember) ([]llm.ToolDef, string) {
 	if round >= contractRounds-contractSubmitWindow {
-		return []llm.ToolDef{submitTool()}, "required"
+		return []llm.ToolDef{submitTool(members)}, "required"
 	}
-	return []llm.ToolDef{readTool(), submitTool()}, ""
+	return []llm.ToolDef{readTool(), submitTool(members)}, ""
+}
+
+// contractPreface is the staged packet plus the workspace inventory. The model
+// can submit from this text; read_group_file is only for a truncated diff.
+func contractPreface(req ContractRequest) string {
+	parts := []string{contractPacket(req), stagedInputs(req.Workspace)}
+	var b strings.Builder
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(part)
+	}
+	return b.String()
 }
 
 // stagedInputs puts the inventory in the first prompt so a model that never
@@ -163,8 +181,9 @@ func (c ContractLLM) dispatch(req ContractRequest, call llm.ToolCall) (string, b
 		if err != nil {
 			return "", false, err
 		}
+		repairSubmission(req.Members, req.Findings, &sub)
 		if err := Validate(req.Members, req.Findings, sub); err != nil {
-			return "", false, err
+			return "", false, annotateMemberError(req.Members, err)
 		}
 		raw, err := json.Marshal(sub)
 		if err != nil {
@@ -180,14 +199,6 @@ func acceptedFrom(raw string) *Submission {
 	var sub Submission
 	_ = json.Unmarshal([]byte(raw), &sub)
 	return &sub
-}
-
-func parseSubmission(raw string) (Submission, error) {
-	var sub Submission
-	if err := json.Unmarshal([]byte(raw), &sub); err != nil {
-		return Submission{}, fmt.Errorf("submit_group_review arguments are not the submission object: %w", err)
-	}
-	return sub, nil
 }
 
 func readCall(root, raw string) (string, error) {
@@ -296,21 +307,16 @@ func readTool() llm.ToolDef {
 	}
 }
 
-func submitTool() llm.ToolDef {
+func submitTool(members []PinnedMember) llm.ToolDef {
+	ids := memberIDList(members)
 	return llm.ToolDef{
 		Type: "function",
 		Function: llm.FunctionDef{
-			Name:        "submit_group_review",
-			Description: "Submit the contract review. Arguments are the submission object itself.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"reviewed_member_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"findings":            map[string]any{"type": "array"},
-					"reconciliation":      map[string]any{"type": "array"},
-				},
-				"required": []string{"reviewed_member_ids", "findings", "reconciliation"},
-			},
+			Name: "submit_group_review",
+			Description: "Submit the contract review. Arguments are the submission object itself. " +
+				"member_id is the primary member. Copy it exactly from: " + ids +
+				". Do not send primary_member, a repository path, or a checkout directory.",
+			Parameters: submitSchema(members),
 		},
 	}
 }

@@ -1,1 +1,1 @@
-Call read_group_file or submit_group_review. Do not answer in prose.
+Call submit_group_review now. member_id must be copied from the staged member ids. Do not answer in prose.
