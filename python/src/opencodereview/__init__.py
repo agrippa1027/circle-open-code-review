@@ -4,10 +4,10 @@
 """Python API for the OpenCodeReview CLI.
 
 The distribution name on PyPI is ``circles-open-code-review``. Import this
-package as ``opencodereview``. The first call downloads the pinned release
-binary, verifies its sha256 against the release checksum file, and caches it.
-Later calls reuse that binary. ``review`` and ``scan`` need a configured
-model provider; ``delegate`` does not.
+package as ``opencodereview``. A wheel from PyPI contains the CLI binary for
+that platform, so the first call does not download anything. An editable
+install with no bundled binary downloads the pinned release instead.
+``review`` and ``scan`` need a configured model provider; ``delegate`` does not.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ _default_lock = threading.Lock()
 
 
 def install() -> str:
-    """Download and verify the CLI binary. Returns its path."""
+    """Return the path of the CLI binary for this install."""
     return resolve_binary()
 
 

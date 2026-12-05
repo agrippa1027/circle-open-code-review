@@ -3,9 +3,10 @@
 
 """Package version.
 
-This is also the CLI release downloaded by default. Bump it when publishing
-against a newer GitHub release of this repository. OCR_VERSION or
-Client(version=...) can pin a different release without republishing the wrapper.
+A published wheel bundles the CLI binary for this version. The publish
+workflow overwrites this value from the release tag before building wheels.
+An editable install with no bundled binary downloads this version unless
+``OCR_VERSION`` is set.
 """
 
 __version__ = "1.14.8.post1"

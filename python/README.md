@@ -2,9 +2,9 @@
 
 Circles Python wrapper for the [OpenCodeReview](https://github.com/alibaba/open-code-review) CLI. The PyPI project name is `circles-open-code-review`. The import name stays `opencodereview`.
 
-`pip install` does not compile Go. The first call downloads this repository's release binary for the current platform, verifies it against the release `sha256sum.txt`, and caches it. After that, the same package is both a library and an `ocr` command. That binary includes `ocr group`.
+`pip install` does not compile Go and does not download a binary. The wheel for the current platform already contains this repository's release CLI. After install, the package is both a library and an `ocr` command. That binary includes `ocr group`.
 
-The package version is the CLI release it downloads. `1.14.8.post1` downloads `v1.14.8.post1` from this repository. Override that with `OCR_VERSION` or `Client(version=...)` when you need a different release.
+The package version is the CLI release bundled in the wheel. `1.14.8.post1` contains the `v1.14.8.post1` binary. `OCR_BINARY` selects a different executable. `OCR_VERSION` only applies to an editable install that has no bundled binary.
 
 ## Install
 
@@ -83,7 +83,7 @@ result = await asyncio.to_thread(lambda: client.review(repo=".", from_ref="main"
 ## CLI
 
 ```bash
-ocr --install          # download the binary and print its path
+ocr --install          # print the bundled binary path
 ocr version
 ocr config provider
 ocr review --from main
@@ -97,19 +97,19 @@ Resolution order:
 
 1. `Client(binary=...)`
 2. `OCR_BINARY` (same variable the in-repo ACP adapter uses)
-3. `opencodereview/_vendor/opencodereview` for a local editable install
+3. the binary bundled in the installed wheel, `opencodereview/_vendor/opencodereview`
 4. a native `opencodereview` or `ocr` on `PATH`, only when `OCR_USE_PATH=1`
-5. a verified download of the pinned GitHub release
+5. a verified download of the pinned GitHub release, only when this install has no bundled binary
 
-Do not put a platform binary in the published wheel. The wheel is pure Python on purpose: one upload works on Linux, macOS, and Windows. A binary checked into `_vendor` is for a local install only, and the build excludes that directory.
+A PyPI install stops at step 3. It does not contact GitHub. Step 5 is the fallback for `pip install -e python` when you have not set `OCR_BINARY`.
 
 Useful environment variables:
 
 | Variable | Purpose |
 | --- | --- |
-| `OCR_BINARY` | Use this executable and do not download |
-| `OCR_VERSION` | Release to download, for example `1.14.8` |
-| `OCR_CACHE_DIR` | Where downloaded binaries are stored |
+| `OCR_BINARY` | Use this executable instead of the bundled one |
+| `OCR_VERSION` | Release to download for an editable install, for example `1.14.8` |
+| `OCR_CACHE_DIR` | Where a fallback download is stored |
 | `OCR_USE_PATH` | `1` to accept a native binary already on `PATH` |
 | `OCR_RELEASE_URL` | Asset URL pattern for a fork |
 | `OCR_CHECKSUM_URL` | Checksum URL pattern for a fork |
@@ -126,7 +126,7 @@ export OCR_BINARY="$PWD/dist/opencodereview"
 
 ## Publish to PyPI
 
-Tag pushes to this repository publish `circles-open-code-review` with `.github/workflows/publish-pypi.yml`. The tag is the package version and the GitHub release of this repository that the package downloads. `v1.14.8.post1` publishes package `1.14.8.post1`. Do not tag a version until that release has these six assets:
+Tag pushes to this repository publish `circles-open-code-review` with `.github/workflows/publish-pypi.yml`. The tag is the package version. `v1.14.8.post1` publishes package `1.14.8.post1` and packs the `v1.14.8.post1` release binaries into the wheels. Do not tag a version until that release has these six assets:
 
 - `opencodereview-linux-amd64`
 - `opencodereview-linux-arm64`
@@ -135,7 +135,18 @@ Tag pushes to this repository publish `circles-open-code-review` with `.github/w
 - `opencodereview-windows-amd64.exe`
 - `opencodereview-windows-arm64.exe`
 
-The workflow checks that list before it uploads. One `py3-none-any` wheel is published. `pip` installs that same wheel on every architecture, then the first run downloads the matching binary.
+The workflow checks that list, verifies `sha256sum.txt`, and uploads platform wheels only. There is no sdist and no `py3-none-any` wheel. One package is enough: `pip` selects the wheel that matches the installer. A second distribution would only help if the wrapper were useful without the CLI.
+
+The Linux binaries are static, so each one is published twice, under `manylinux_2_17` and `musllinux_1_1`. The macOS binaries require macOS 13, which is the deployment target recorded in the release binary. Wheels:
+
+- `py3-none-manylinux_2_17_x86_64`
+- `py3-none-musllinux_1_1_x86_64`
+- `py3-none-manylinux_2_17_aarch64`
+- `py3-none-musllinux_1_1_aarch64`
+- `py3-none-macosx_13_0_x86_64`
+- `py3-none-macosx_13_0_arm64`
+- `py3-none-win_amd64`
+- `py3-none-win_arm64`
 
 Before the first tag, add a trusted publisher on the `circles-open-code-review` project. Do not create an API token.
 
@@ -164,4 +175,4 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 
 ## License
 
-Apache-2.0. The downloaded CLI binary is the upstream OpenCodeReview release and remains under the same license.
+Apache-2.0. The CLI binary bundled in the wheel is this repository's release and remains under the same license.
